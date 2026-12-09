@@ -1,3 +1,9 @@
-node_modules/
+# Binarios compilados
+/agy-gomemory
+/dist/
+*.exe
 *.tmp
+.DS_Store
+
+# Estado local de memoria
 .memory/

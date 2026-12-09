@@ -1,0 +1,58 @@
+package flow
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestPreInvocationHCDClarifyEmitsOncePerRevision(t *testing.T) {
+	st := HCDClarifyState{
+		OK:                 true,
+		UnitID:             "HCD-001",
+		Stage:              "clarify",
+		DefinitionRevision: "abc123456789",
+	}
+	st.NextAction.Skill = "hcd-clarify"
+	st.NextAction.Why = "aclaración abierta: Q1"
+
+	out, key := BuildPreInvocationClarify(st, "")
+	if out == nil || len(out.InjectSteps) != 1 {
+		t.Fatalf("se esperaba 1 injectStep, got %+v", out)
+	}
+	msg := out.InjectSteps[0].SystemMessage
+	if !strings.Contains(msg, "HCD-001") || !strings.Contains(msg, "ask_question") || !strings.Contains(msg, "3 preguntas") {
+		t.Fatalf("mensaje de PreInvocation incompleto: %q", msg)
+	}
+	// Verificar serialización JSON exacta del contrato oficial de agy.
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"injectSteps"`) || !strings.Contains(string(raw), `"systemMessage"`) {
+		t.Fatalf("JSON inválido para contrato PreInvocation: %s", string(raw))
+	}
+
+	// Segunda llamada con la misma revisión debe deduplicarse (nil).
+	out2, key2 := BuildPreInvocationClarify(st, key)
+	if out2 != nil {
+		t.Fatalf("se esperaba deduplicación en misma revisión, got %+v", out2)
+	}
+	if key2 != key {
+		t.Fatalf("key cambió sin cambio de revisión: %q vs %q", key2, key)
+	}
+
+	// Nueva revisión debe volver a emitir.
+	st.DefinitionRevision = "def987654321"
+	out3, key3 := BuildPreInvocationClarify(st, key2)
+	if out3 == nil || key3 == key2 {
+		t.Fatalf("se esperaba nueva emisión tras cambio de revisión")
+	}
+
+	// En otra etapa (p. ej. implement) no debe emitir nada.
+	st.Stage = "implement"
+	st.NextAction.Skill = "hcd-implement"
+	if out4, _ := BuildPreInvocationClarify(st, ""); out4 != nil {
+		t.Fatalf("no debía emitir fuera de stage=clarify: %+v", out4)
+	}
+}

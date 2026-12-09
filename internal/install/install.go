@@ -1,0 +1,792 @@
+package install
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/Sayoner-000/agy-gomemory/internal/config"
+	"github.com/Sayoner-000/agy-gomemory/internal/mcp"
+)
+
+const (
+	HookKey         = "agy-gomemory-flow"
+	DefaultScheme   = "tokyo night"
+	ShellBlockStart = "# >>> agy-gomemory hide-email >>>"
+	ShellBlockEnd   = "# <<< agy-gomemory hide-email <<<"
+)
+
+// Options controla la instalación de agy-gomemory.
+type Options struct {
+	Config        config.Config
+	Scheme        string
+	NoScheme      bool
+	StackSet      bool
+	Stack         bool
+	SetupMCPs     []string // nombres a asegurar en mcp_config.json (ej. gomemory, codegraph)
+	ApplySettings bool
+	ApplyHooks    bool
+	ApplyMCPs     bool
+	ApplyShell    bool
+	DryRun        bool
+	SourceBinary  string
+}
+
+// DefaultOptions devuelve opciones estándar con todo habilitado.
+func DefaultOptions(cfg config.Config) Options {
+	return Options{
+		Config:        cfg,
+		SetupMCPs:     []string{"gomemory", "codegraph"},
+		ApplySettings: true,
+		ApplyHooks:    true,
+		ApplyMCPs:     true,
+		ApplyShell:    true,
+	}
+}
+
+// UninstallOptions controla la desinstalación.
+type UninstallOptions struct {
+	Full  bool
+	Force bool
+}
+
+// PrevValue registra si una clave existía antes de instalar y su valor.
+type PrevValue struct {
+	Present bool `json:"present"`
+	Value   any  `json:"value,omitempty"`
+}
+
+// HooksState registra el cambio aplicado en hooks.json.
+type HooksState struct {
+	Path     string    `json:"path"`
+	Applied  any       `json:"applied"`
+	Previous PrevValue `json:"previous"`
+}
+
+// MCPState registra los servidores añadidos por agy-gomemory en mcp_config.json.
+type MCPState struct {
+	Path  string   `json:"path"`
+	Added []string `json:"added"`
+}
+
+// ShellState registra el bloque de función agy() gestionado en el perfil de shell.
+type ShellState struct {
+	Path string `json:"path"`
+}
+
+// State se persiste en state.json para permitir status y rollback exacto.
+type State struct {
+	Version      string               `json:"version"`
+	InstalledAt  string               `json:"installedAt"`
+	UpdatedAt    string               `json:"updatedAt"`
+	SettingsPath string               `json:"settingsPath"`
+	Applied      map[string]any       `json:"applied"`
+	Previous     map[string]PrevValue `json:"previous"`
+	Hooks        *HooksState          `json:"hooks,omitempty"`
+	MCP          *MCPState            `json:"mcp,omitempty"`
+	Shell        *ShellState          `json:"shell,omitempty"`
+}
+
+func quoteArg(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`")
+	return `"` + r.Replace(s) + `"`
+}
+
+func readJSONObject(file string) (map[string]any, []byte, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]any{}, nil, nil
+		}
+		return nil, nil, fmt.Errorf("leer %s: %w", file, err)
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		return map[string]any{}, raw, nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, raw, fmt.Errorf("%s no es JSON válido (%w); repáralo antes de continuar. No se ha modificado", file, err)
+	}
+	if obj == nil {
+		return nil, raw, fmt.Errorf("%s debe ser un objeto JSON", file)
+	}
+	return obj, raw, nil
+}
+
+func writeJSONAtomic(file string, data any) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return fmt.Errorf("crear directorio %s: %w", filepath.Dir(file), err)
+	}
+	raw, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("serializar %s: %w", file, err)
+	}
+	raw = append(raw, '\n')
+	tmp := fmt.Sprintf("%s.agy-gomemory-%d.tmp", file, os.Getpid())
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return fmt.Errorf("escribir temporal %s: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("renombrar %s: %w", file, err)
+	}
+	return nil
+}
+
+func sameJSON(a, b any) bool {
+	aj, err1 := json.Marshal(a)
+	bj, err2 := json.Marshal(b)
+	if err1 != nil || err2 != nil {
+		return reflect.DeepEqual(a, b)
+	}
+	return string(aj) == string(bj)
+}
+
+func readState(file string) *State {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var st State
+	if json.Unmarshal(raw, &st) != nil {
+		return nil
+	}
+	return &st
+}
+
+func copyBinaryAtomic(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("crear directorio destino: %w", err)
+	}
+	srcAbs, _ := filepath.Abs(src)
+	dstAbs, _ := filepath.Abs(dst)
+	if srcAbs == dstAbs {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return fmt.Errorf("abrir binario origen %s: %w", src, err)
+	}
+	defer in.Close()
+
+	tmp := fmt.Sprintf("%s.%d.tmp", dst, os.Getpid())
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return fmt.Errorf("crear binario temporal %s: %w", tmp, err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("copiar binario: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("cerrar binario temporal: %w", err)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("instalar binario en %s: %w", dst, err)
+	}
+	return nil
+}
+
+func hookGroup(binPath string) map[string]any {
+	cmd := []any{
+		map[string]any{
+			"type":    "command",
+			"command": quoteArg(binPath) + " hook",
+			"timeout": 5,
+		},
+	}
+	return map[string]any{
+		"enabled":       true,
+		"PreInvocation": cmd,
+		"PreToolUse":    []any{map[string]any{"hooks": cmd}},
+		"PostToolUse":   []any{map[string]any{"hooks": cmd}},
+		"Stop":          cmd,
+	}
+}
+
+// ResolveShellRC determina el archivo de inicio de shell (.bashrc o .zshrc) del usuario.
+// Devuelve "" si HOME no está definido (p. ej. en pruebas aisladas).
+func ResolveShellRC(getenv func(string) string) string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if rc := strings.TrimSpace(getenv("AGY_GOMEMORY_SHELL_RC")); rc != "" {
+		return rc
+	}
+	home := strings.TrimSpace(getenv("HOME"))
+	if home == "" {
+		return ""
+	}
+	if filepath.Base(strings.TrimSpace(getenv("SHELL"))) == "zsh" {
+		return filepath.Join(home, ".zshrc")
+	}
+	return filepath.Join(home, ".bashrc")
+}
+
+func shellWrapperBlock(binPath string) string {
+	return ShellBlockStart + "\n" +
+		"agy() {\n" +
+		"  " + quoteArg(binPath) + " run \"$@\"\n" +
+		"}\n" +
+		ShellBlockEnd
+}
+
+func stripShellBlock(content string) (string, bool) {
+	startIdx := strings.Index(content, ShellBlockStart)
+	if startIdx < 0 {
+		return content, false
+	}
+	endIdx := strings.Index(content[startIdx:], ShellBlockEnd)
+	if endIdx < 0 {
+		return content, false
+	}
+	endPos := startIdx + endIdx + len(ShellBlockEnd)
+	if endPos < len(content) && content[endPos] == '\n' {
+		endPos++
+	}
+	before := content[:startIdx]
+	after := content[endPos:]
+	// Retirar una línea en blanco separadora añadida antes del bloque.
+	if strings.HasSuffix(before, "\n\n") && (after == "" || strings.HasPrefix(after, "\n")) {
+		before = strings.TrimSuffix(before, "\n")
+	}
+	return before + after, true
+}
+
+func writeTextAtomic(file, content string, perm os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return fmt.Errorf("crear directorio %s: %w", filepath.Dir(file), err)
+	}
+	tmp := fmt.Sprintf("%s.agy-gomemory-%d.tmp", file, os.Getpid())
+	if err := os.WriteFile(tmp, []byte(content), perm); err != nil {
+		return fmt.Errorf("escribir temporal %s: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("renombrar %s: %w", file, err)
+	}
+	return nil
+}
+
+func upsertShellBlock(rcPath, binPath string) error {
+	perm := os.FileMode(0o644)
+	var content string
+	if info, err := os.Stat(rcPath); err == nil {
+		perm = info.Mode().Perm()
+		raw, err := os.ReadFile(rcPath)
+		if err != nil {
+			return fmt.Errorf("leer %s: %w", rcPath, err)
+		}
+		content = string(raw)
+	}
+	cleaned, _ := stripShellBlock(content)
+	var b strings.Builder
+	b.WriteString(cleaned)
+	if cleaned != "" && !strings.HasSuffix(cleaned, "\n") {
+		b.WriteByte('\n')
+	}
+	if cleaned != "" && !strings.HasSuffix(cleaned, "\n\n") {
+		b.WriteByte('\n')
+	}
+	b.WriteString(shellWrapperBlock(binPath))
+	b.WriteByte('\n')
+	return writeTextAtomic(rcPath, b.String(), perm)
+}
+
+func removeShellBlock(rcPath string) (bool, error) {
+	if rcPath == "" {
+		return false, nil
+	}
+	info, err := os.Stat(rcPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	raw, err := os.ReadFile(rcPath)
+	if err != nil {
+		return false, err
+	}
+	cleaned, changed := stripShellBlock(string(raw))
+	if !changed {
+		return false, nil
+	}
+	return true, writeTextAtomic(rcPath, cleaned, info.Mode().Perm())
+}
+
+func shellBlockPresent(rcPath string) bool {
+	if rcPath == "" {
+		return false
+	}
+	raw, err := os.ReadFile(rcPath)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), ShellBlockStart) && strings.Contains(string(raw), ShellBlockEnd)
+}
+
+// Install aplica la configuración en settings.json, hooks.json y mcp_config.json de forma atómica.
+func Install(_ context.Context, opts Options, getenv func(string) string, out io.Writer) error {
+	if out == nil {
+		out = io.Discard
+	}
+	p := config.ResolvePaths(getenv)
+	settingsData, settingsRaw, err := readJSONObject(p.Settings)
+	if err != nil {
+		return err
+	}
+	state := readState(p.State)
+
+	cfg := opts.Config
+	cfg.Normalize()
+	if memBin, err := exec.LookPath("mem"); err == nil {
+		cfg.MemPath = memBin
+	}
+	if cgBin, err := exec.LookPath("codegraph"); err == nil {
+		cfg.CodegraphPath = cgBin
+	}
+	if gitBin, err := exec.LookPath("git"); err == nil {
+		cfg.GitPath = gitBin
+	}
+
+	// Preservar stack_with_default si ya existía en settings.json y no se forzó flag.
+	stackWithDefault := cfg.StackWithDefault
+	if opts.StackSet {
+		stackWithDefault = opts.Stack
+		cfg.StackWithDefault = stackWithDefault
+	} else if existingSL, ok := settingsData["statusLine"].(map[string]any); ok {
+		if b, ok := existingSL["stack_with_default"].(bool); ok && b {
+			stackWithDefault = true
+			cfg.StackWithDefault = true
+		}
+	}
+
+	statusLine := map[string]any{
+		"type":    "command",
+		"command": quoteArg(p.Binary) + " statusline",
+	}
+	if stackWithDefault {
+		statusLine["stack_with_default"] = true
+	}
+
+	applied := map[string]any{}
+	if opts.ApplySettings {
+		applied["statusLine"] = statusLine
+		if !opts.NoScheme {
+			if strings.TrimSpace(opts.Scheme) != "" {
+				applied["colorScheme"] = strings.TrimSpace(opts.Scheme)
+			} else if state != nil && state.Applied != nil && state.Applied["colorScheme"] != nil && sameJSON(settingsData["colorScheme"], state.Applied["colorScheme"]) {
+				applied["colorScheme"] = state.Applied["colorScheme"]
+			} else if _, exists := settingsData["colorScheme"]; !exists {
+				applied["colorScheme"] = DefaultScheme
+			}
+		}
+	}
+
+	previous := map[string]PrevValue{}
+	if state != nil && state.Previous != nil {
+		for k, v := range state.Previous {
+			previous[k] = v
+		}
+	}
+	for k := range applied {
+		if _, ok := previous[k]; ok {
+			continue
+		}
+		v, exists := settingsData[k]
+		previous[k] = PrevValue{Present: exists, Value: v}
+	}
+
+	var hooksData map[string]any
+	if opts.ApplyHooks && cfg.Flow {
+		hooksData, _, err = readJSONObject(p.Hooks)
+		if err != nil {
+			return err
+		}
+	}
+
+	var mcpData map[string]any
+	var mcpToAdd []string
+	if opts.ApplyMCPs && len(opts.SetupMCPs) > 0 {
+		mcpData, _, err = readJSONObject(p.MCPConfig)
+		if err != nil {
+			return err
+		}
+		servers, ok := mcpData["mcpServers"].(map[string]any)
+		if !ok || servers == nil {
+			servers = map[string]any{}
+			mcpData["mcpServers"] = servers
+		}
+		managed := mcp.ManagedServers()
+		for _, name := range opts.SetupMCPs {
+			if _, ok := managed[name]; !ok {
+				continue
+			}
+			if _, exists := servers[name]; !exists {
+				mcpToAdd = append(mcpToAdd, name)
+			}
+		}
+	}
+
+	shellRC := ResolveShellRC(getenv)
+	needShell := cfg.HideEmail || cfg.ConfirmBox
+	fmt.Fprintf(out, "settings: %s\n", p.Settings)
+	for k, v := range applied {
+		vj, _ := json.Marshal(v)
+		fmt.Fprintf(out, "  %s → %s\n", k, string(vj))
+	}
+	fmt.Fprintf(out, "hooks:    %s (%v)\n", p.Hooks, opts.ApplyHooks && cfg.Flow)
+	fmt.Fprintf(out, "mcps:     %s (añadir: %v)\n", p.MCPConfig, mcpToAdd)
+	if shellRC != "" {
+		fmt.Fprintf(out, "shell:    %s (wrapper PTY=%v · hide_email=%v · confirm_box=%v)\n", shellRC, opts.ApplyShell && needShell, cfg.HideEmail, cfg.ConfirmBox)
+	}
+	fmt.Fprintf(out, "perfil:   paleta=%s · estilo=%s · preset=%s · layout=%s\n", cfg.Palette, cfg.Style, cfg.Preset, cfg.Layout)
+
+	if opts.DryRun {
+		fmt.Fprintln(out, "\n--dry-run: no se ha escrito nada.")
+		return nil
+	}
+
+	if err := os.MkdirAll(p.InstallDir, 0o755); err != nil {
+		return fmt.Errorf("crear directorio de instalación: %w", err)
+	}
+	if state == nil && settingsRaw != nil {
+		if err := os.WriteFile(p.Backup, settingsRaw, 0o644); err != nil {
+			return fmt.Errorf("guardar backup de settings: %w", err)
+		}
+	}
+
+	srcBin := opts.SourceBinary
+	if srcBin == "" {
+		srcBin, err = os.Executable()
+		if err != nil {
+			return fmt.Errorf("resolver binario actual: %w", err)
+		}
+	}
+	if err := copyBinaryAtomic(srcBin, p.Binary); err != nil {
+		return err
+	}
+	if err := config.SaveAtomic(p.Config, cfg); err != nil {
+		return err
+	}
+
+	var hooksState *HooksState
+	if state != nil {
+		hooksState = state.Hooks
+	}
+	if opts.ApplyHooks {
+		if cfg.Flow {
+			group := hookGroup(p.Binary)
+			prev := PrevValue{}
+			if hooksState != nil {
+				prev = hooksState.Previous
+			} else {
+				v, exists := hooksData[HookKey]
+				prev = PrevValue{Present: exists, Value: v}
+			}
+			hooksData[HookKey] = group
+			if err := writeJSONAtomic(p.Hooks, hooksData); err != nil {
+				return err
+			}
+			hooksState = &HooksState{Path: p.Hooks, Applied: group, Previous: prev}
+		} else if hooksState != nil {
+			restoreHooks(hooksState, false, out)
+			hooksState = nil
+		}
+	}
+
+	var mcpState *MCPState
+	if state != nil {
+		mcpState = state.MCP
+	}
+	if opts.ApplyMCPs && len(mcpToAdd) > 0 {
+		servers := mcpData["mcpServers"].(map[string]any)
+		managed := mcp.ManagedServers()
+		for _, name := range mcpToAdd {
+			def := managed[name]
+			servers[name] = map[string]any{
+				"command": def.Command,
+				"args":    def.Args,
+			}
+		}
+		if err := writeJSONAtomic(p.MCPConfig, mcpData); err != nil {
+			return err
+		}
+		addedSet := map[string]bool{}
+		if mcpState != nil {
+			for _, s := range mcpState.Added {
+				addedSet[s] = true
+			}
+		}
+		for _, s := range mcpToAdd {
+			addedSet[s] = true
+		}
+		var allAdded []string
+		for s := range addedSet {
+			allAdded = append(allAdded, s)
+		}
+		mcpState = &MCPState{Path: p.MCPConfig, Added: allAdded}
+	}
+
+	if opts.ApplySettings && len(applied) > 0 {
+		for k, v := range applied {
+			settingsData[k] = v
+		}
+		if err := writeJSONAtomic(p.Settings, settingsData); err != nil {
+			return err
+		}
+	}
+
+	var shellState *ShellState
+	if state != nil {
+		shellState = state.Shell
+	}
+	if opts.ApplyShell {
+		if needShell && shellRC != "" {
+			if err := upsertShellBlock(shellRC, p.Binary); err != nil {
+				return err
+			}
+			shellState = &ShellState{Path: shellRC}
+		} else if !needShell && shellState != nil {
+			if removed, err := removeShellBlock(shellState.Path); err == nil && removed {
+				fmt.Fprintf(out, "✓ %s: bloque agy-gomemory retirado\n", shellState.Path)
+			}
+			shellState = nil
+		}
+	}
+
+	nowISO := time.Now().UTC().Format(time.RFC3339)
+	installedAt := nowISO
+	if state != nil && state.InstalledAt != "" {
+		installedAt = state.InstalledAt
+	}
+	mergedApplied := map[string]any{}
+	if state != nil && state.Applied != nil {
+		for k, v := range state.Applied {
+			mergedApplied[k] = v
+		}
+	}
+	for k, v := range applied {
+		mergedApplied[k] = v
+	}
+
+	if err := writeJSONAtomic(p.State, State{
+		Version:      config.Version,
+		InstalledAt:  installedAt,
+		UpdatedAt:    nowISO,
+		SettingsPath: p.Settings,
+		Applied:      mergedApplied,
+		Previous:     previous,
+		Hooks:        hooksState,
+		MCP:          mcpState,
+		Shell:        shellState,
+	}); err != nil {
+		return err
+	}
+
+	fmt.Fprintf(out, "\n✓ Instalado en %s\n", p.InstallDir)
+	if cfg.MemPath == "" {
+		fmt.Fprintln(out, "  · mem no está en el PATH (instálalo para activar gomemory MCP y HCD).")
+	}
+	if cfg.CodegraphPath == "" {
+		fmt.Fprintln(out, "  · codegraph no está en el PATH (instálalo para activar el grafo de código).")
+	}
+	if shellState != nil {
+		fmt.Fprintf(out, "  · Wrapper PTY configurado en %s (hide_email=%v · confirm_box=%v [%s]; ejecuta `source %s` o abre otra terminal).\n",
+			shellState.Path, cfg.HideEmail, cfg.ConfirmBox, cfg.ConfirmHotkey, shellState.Path)
+	}
+	fmt.Fprintln(out, "  Reinicia agy para verlo. Para deshacerlo: agy-gomemory uninstall")
+	return nil
+}
+
+func restoreHooks(hs *HooksState, force bool, out io.Writer) {
+	if hs == nil {
+		return
+	}
+	data, _, err := readJSONObject(hs.Path)
+	if err != nil {
+		fmt.Fprintf(out, "· hooks.json: %v\n", err)
+		return
+	}
+	if !sameJSON(data[HookKey], hs.Applied) && !force {
+		if _, ok := data[HookKey]; ok {
+			fmt.Fprintf(out, "· %s: lo cambiaste después de instalar; se deja como está (--force).\n", HookKey)
+		}
+		return
+	}
+	if hs.Previous.Present {
+		data[HookKey] = hs.Previous.Value
+	} else {
+		delete(data, HookKey)
+	}
+	if err := writeJSONAtomic(hs.Path, data); err != nil {
+		fmt.Fprintf(out, "· hooks.json: %v\n", err)
+		return
+	}
+	fmt.Fprintf(out, "✓ hooks.json: grupo %s retirado\n", HookKey)
+}
+
+func restoreMCPs(ms *MCPState, out io.Writer) {
+	if ms == nil || len(ms.Added) == 0 {
+		return
+	}
+	data, _, err := readJSONObject(ms.Path)
+	if err != nil {
+		fmt.Fprintf(out, "· mcp_config.json: %v\n", err)
+		return
+	}
+	servers, ok := data["mcpServers"].(map[string]any)
+	if !ok || servers == nil {
+		return
+	}
+	removed := 0
+	for _, name := range ms.Added {
+		if _, exists := servers[name]; exists {
+			delete(servers, name)
+			removed++
+		}
+	}
+	if removed > 0 {
+		if err := writeJSONAtomic(ms.Path, data); err != nil {
+			fmt.Fprintf(out, "· mcp_config.json: %v\n", err)
+			return
+		}
+		fmt.Fprintf(out, "✓ mcp_config.json: retirados %d servidores añadidos por agy-gomemory\n", removed)
+	}
+}
+
+// Uninstall revierte los cambios de agy-gomemory y borra el directorio de instalación.
+func Uninstall(_ context.Context, opts UninstallOptions, getenv func(string) string, out io.Writer) error {
+	if out == nil {
+		out = io.Discard
+	}
+	p := config.ResolvePaths(getenv)
+	state := readState(p.State)
+	if state == nil {
+		fmt.Fprintln(out, "agy-gomemory no está instalado (no hay estado que deshacer).")
+		return nil
+	}
+
+	if opts.Full {
+		if _, err := os.Stat(p.Backup); err == nil {
+			raw, err := os.ReadFile(p.Backup)
+			if err != nil {
+				return fmt.Errorf("leer backup: %w", err)
+			}
+			tmp := p.Settings + ".agy-gomemory-restore.tmp"
+			if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+				return fmt.Errorf("escribir restore temporal: %w", err)
+			}
+			if err := os.Rename(tmp, p.Settings); err != nil {
+				_ = os.Remove(tmp)
+				return fmt.Errorf("restaurar settings: %w", err)
+			}
+			fmt.Fprintf(out, "✓ settings.json restaurado íntegro desde %s\n", p.Backup)
+		} else {
+			_ = os.Remove(p.Settings)
+			fmt.Fprintln(out, "✓ settings.json no existía antes de instalar: eliminado.")
+		}
+	} else {
+		data, _, err := readJSONObject(p.Settings)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for k, v := range state.Applied {
+			if !sameJSON(data[k], v) && !opts.Force {
+				fmt.Fprintf(out, "· %s: lo cambiaste después de instalar; se deja como está (usa --force).\n", k)
+				continue
+			}
+			prev := state.Previous[k]
+			if prev.Present {
+				data[k] = prev.Value
+			} else {
+				delete(data, k)
+			}
+			changed = true
+			fmt.Fprintf(out, "✓ %s restaurado\n", k)
+		}
+		if changed {
+			if err := writeJSONAtomic(p.Settings, data); err != nil {
+				return err
+			}
+		}
+	}
+
+	restoreHooks(state.Hooks, opts.Force, out)
+	restoreMCPs(state.MCP, out)
+	if state.Shell != nil {
+		if removed, err := removeShellBlock(state.Shell.Path); err != nil {
+			fmt.Fprintf(out, "· %s: %v\n", state.Shell.Path, err)
+		} else if removed {
+			fmt.Fprintf(out, "✓ %s: bloque agy-gomemory hide-email retirado\n", state.Shell.Path)
+		}
+	}
+
+	_ = os.RemoveAll(p.InstallDir)
+	_ = os.RemoveAll(filepath.Join(os.TempDir(), "agy-gomemory"))
+	fmt.Fprintf(out, "✓ Eliminado %s. Reinicia agy.\n", p.InstallDir)
+	return nil
+}
+
+// PrintStatus imprime el estado actual de instalación.
+func PrintStatus(_ context.Context, getenv func(string) string, out io.Writer) {
+	p := config.ResolvePaths(getenv)
+	state := readState(p.State)
+	fmt.Fprintf(out, "settings: %s\n", p.Settings)
+	if state == nil {
+		fmt.Fprintln(out, "estado:   no instalado")
+		return
+	}
+	data, _, err := readJSONObject(p.Settings)
+	if err != nil {
+		fmt.Fprintf(out, "aviso:    %v\n", err)
+	}
+	cfg, _ := config.Load(p.Config)
+	fmt.Fprintf(out, "estado:   instalado (v%s, %s)\n", state.Version, state.InstalledAt)
+	binMark := "✓"
+	if _, err := os.Stat(p.Binary); err != nil {
+		binMark = "✗ falta (reinstala)"
+	}
+	fmt.Fprintf(out, "binario:  %s %s\n", p.Binary, binMark)
+	for k, v := range state.Applied {
+		if sameJSON(data[k], v) {
+			fmt.Fprintf(out, "%s: ✓ aplicado\n", k)
+		} else {
+			fmt.Fprintf(out, "%s: ✗ cambiado\n", k)
+		}
+	}
+	if state.Hooks != nil {
+		hData, _, _ := readJSONObject(state.Hooks.Path)
+		mark := "✗"
+		if sameJSON(hData[HookKey], state.Hooks.Applied) {
+			mark = "✓"
+		}
+		fmt.Fprintf(out, "flujo:    %s hook %s · %d pasos · loopBreaker=%v\n", mark, HookKey, cfg.FlowSteps, cfg.LoopBreaker)
+	} else {
+		fmt.Fprintln(out, "flujo:    desactivado")
+	}
+	if state.Shell != nil {
+		mark := "✗"
+		if shellBlockPresent(state.Shell.Path) {
+			mark = "✓"
+		}
+		fmt.Fprintf(out, "pty:      %s wrapper (%s) · hide_email=%v · confirm_box=%v (%s) · auto_hcd_clarify=%v\n",
+			mark, state.Shell.Path, cfg.HideEmail, cfg.ConfirmBox, cfg.ConfirmHotkey, cfg.AutoHCDClarify)
+	} else {
+		fmt.Fprintf(out, "pty:      sin wrapper · hide_email=%v · confirm_box=%v · auto_hcd_clarify=%v\n",
+			cfg.HideEmail, cfg.ConfirmBox, cfg.AutoHCDClarify)
+	}
+	fmt.Fprintf(out, "tema:     paleta=%s · estilo=%s · preset=%s · layout=%s\n", cfg.Palette, cfg.Style, cfg.Preset, cfg.Layout)
+}
