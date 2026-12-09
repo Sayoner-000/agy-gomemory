@@ -390,13 +390,18 @@ test('renderMcp: estados, contadores, ajuste progresivo y +N', () => {
   assert.deepEqual(renderMcp([], { color: false, width: 80 }), []);
 });
 
-test('discoverMcps: combina AGY_HOME/mcp vivos, mcp_config.json y respeta disabled', () => {
+test('discoverMcps: combina AGY_HOME/mcp vivos, mcp_config.json, respeta disabled e ignora huérfanos', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-gm-mcp-'));
   const cfgHome = path.join(home, 'config');
   fs.mkdirSync(path.join(home, 'mcp', 'gomemory'), { recursive: true });
   fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'get_context.json'), '{}');
   fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'save_memory.json'), '{}');
   fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'instructions.md'), '# doc');
+  // Directorios huérfano y deshabilitado en AGY_HOME/mcp que agy dejó atrás.
+  fs.mkdirSync(path.join(home, 'mcp', 'codebase-memory'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'mcp', 'codebase-memory', 'old.json'), '{}');
+  fs.mkdirSync(path.join(home, 'mcp', 'apagado'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'mcp', 'apagado', 'tool.json'), '{}');
   fs.mkdirSync(cfgHome, { recursive: true });
   fs.writeFileSync(path.join(cfgHome, 'mcp_config.json'), JSON.stringify({
     mcpServers: {
@@ -410,6 +415,10 @@ test('discoverMcps: combina AGY_HOME/mcp vivos, mcp_config.json y respeta disabl
     { name: 'gomemory', status: 'connected', tools: 2 },
     { name: 'offline', status: 'disconnected', tools: 0 },
   ]);
+
+  // Sin ningún mcp_config.json legible, usa los directorios de AGY_HOME/mcp como fallback.
+  const noCfg = discoverMcps(home, {}, { AGY_HOME: home, AGY_CONFIG_HOME: path.join(home, 'missing') });
+  assert.equal(noCfg.length, 3);
 
   // Si agy los pasa por stdin, se usan directamente.
   const fromStdin = discoverMcps(home, { mcp_servers: [{ name: 'live', connected: true, tools: 5 }] }, { AGY_HOME: home, AGY_CONFIG_HOME: cfgHome });
