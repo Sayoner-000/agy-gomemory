@@ -5,18 +5,22 @@ Barra de estado para **Antigravity CLI (`agy`)** con el estilo de pi-gomemory
 HCD activa, modelo y rama), con instalación en un comando y rollback.
 
 ```
-⟦mem⟧ [██░░░░░░░░░░] 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k │ $0.123                      Gemini 4 Neon (Medium) (main)
+⟦mem⟧ [██░░░░░░░░░░] 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k · caché 94% │ ~$0.123      Gemini 4 Neon (Medium) (main*)
+─────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────
 ◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %                  │  ▶ Gemini      5h  ██████░░ 80.4% · 4h 25m
 ● Repetir las pruebas  npm test  2.3s                                │                sem ████████ 95.2% · 6d 23h
   ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms         │  · Claude/GPT  5h  ████████  100% · libre
   ├─ ✗ Ejecutar las pruebas  npm test  4.1s                          │                sem ████████  100% · libre
-  ├─ ✓ grep_search  "renderPanel"  820ms                             │
-  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior                          │
+  ├─ ✓ grep_search  "renderPanel"  820ms                             ├──────────────────────────────────────────────
+  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior                          │  mcp   ● gomemory (33) · ● codegraph (1)
+↳ 1 subagente (research) · 1 en cola                                 │  modo  plan · sandbox · 2 art.
 ```
 
-Línea principal arriba y debajo dos columnas limpias: **actividad a la izquierda**
-(unidad HCD y flujo del turno) y **cuota por grupo de modelos a la derecha**
-(en terminales estrechos o con `--layout stack` se apila automáticamente).
+Línea principal arriba y debajo un cuadro inferior en dos columnas limpias:
+**actividad a la izquierda** (unidad HCD, flujo del turno, alerta de aprobación,
+subagentes y cola) y **telemetría a la derecha** (cuota por grupo con aviso de
+ritmo, servidores MCP conectados y modo/sandbox/artefactos). En terminales
+estrechos o con `--layout stack` se apila automáticamente.
 El lenguaje visual es común con pi-gomemory: ver [DESIGN.md](DESIGN.md).
 
 Sin dependencias: solo Node ≥ 18. No usa ni lee credenciales de agy; agy
@@ -52,9 +56,13 @@ npx -y github:Sayoner-000/agy-gomemory install --stack                 # debajo 
 npx -y github:Sayoner-000/agy-gomemory install --scheme "dark"         # otro esquema de color de agy
 npx -y github:Sayoner-000/agy-gomemory install --no-scheme             # no cambia tu colorScheme
 npx -y github:Sayoner-000/agy-gomemory install --layout stack          # apilado en vez de 2 columnas
+npx -y github:Sayoner-000/agy-gomemory install --style surface         # chips con fondo sin Nerd Font (defecto)
+npx -y github:Sayoner-000/agy-gomemory install --style powerline       # cápsulas redondeadas (requiere Nerd Font)
+npx -y github:Sayoner-000/agy-gomemory install --style clean           # minimalista sin fondos de color
 npx -y github:Sayoner-000/agy-gomemory install --steps 5               # pasos recientes visibles (0–8)
 npx -y github:Sayoner-000/agy-gomemory install --no-flow               # sin flujo (retira el hook)
 npx -y github:Sayoner-000/agy-gomemory install --no-panel              # sin panel de cuota
+npx -y github:Sayoner-000/agy-gomemory install --no-mcp                # sin servidores MCP conectados
 npx -y github:Sayoner-000/agy-gomemory install --dry-run               # solo enseña los cambios
 
 # Comprobar

@@ -21,8 +21,12 @@ Fondo de referencia: `abismo #061328` (panel `#0c1f3d`). Contraste medido en amb
 | `lila` | `#9d8cf0` | 6.6 / 5.8 | Identidad HCD (unidad y paso). Tinte de `violeta` apto para texto |
 | `warning` | `#f4c66b` | 11.6 / 10.3 | Coste, cuota < 50 %, contexto ≥ 50 %, caducado |
 | `error` | `#ff777f` | 7.2 / 6.4 | Fallo, cuota < 20 %, contexto ≥ 80 % |
-| `dim` | `#53647e` | 3.1 / 2.7 | **Solo decoración**: separadores `│ ·`, ramas `├─ └─`, celdas vacías `░ ─` |
+| `dim` | `#53647e` | 3.1 / 2.7 | **Solo decoración**: separadores `│ ·`, líneas finas `─ ┬ ├`, ramas `├─ └─`, celdas vacías `░ ─` |
 | `violeta` | `#6b56d4` | 3.5 / 3.1 | **Solo glifos** (`◆`), nunca texto |
+| `panel` (fondo) | `#0c1f3d` | — | Superficie de chips informativos (modelo, MCP conectados, `sandbox`, `auto`) |
+| `lilaBg` (fondo) | `#231d47` | — | Superficie de chips HCD y modo `plan` (contraste 5.7:1 con `lila`) |
+| `warnBg` (fondo) | `#332712` | — | Superficie de alerta `⚠ esperando aprobación` y `accept-edits` (9.6:1 con `warning`) |
+| `errBg` (fondo) | `#38161d` | — | Superficie de `✗ error del agente` (6.2:1 con `error`) |
 
 Reglas:
 - Texto que la persona necesita leer: ≥ 4.5:1. `dim` y `violeta` no cumplen; no
@@ -52,8 +56,11 @@ Un glifo por estado, idénticos en Pi y agy (Pi los fijó en HCD-057/060/068):
   bloque. Ambos en `dim`, con un espacio a cada lado.
 - **Árbol:** `├─` para hijos, `└─` para el pie que resume y cierra el grupo.
   Sangría de dos espacios bajo la cabecera.
-- **Barras:** `█░` para medidas continuas (contexto, cuota); `━─` para progreso
-  discreto (tareas hechas / total). Dos espacios entre barra y números.
+- **Estilos visuales:**
+  - `surface` (por defecto): chips con fondo ANSI 24-bit y barras finas `━─` con marcador de ritmo `┃`. Funciona en cualquier terminal moderna **sin instalar Nerd Font**.
+  - `powerline` (opcional): mismos colores y chips con remates redondeados Nerd Font (` `).
+  - `clean`: solo texto coloreado sin fondos (equivalente al fallback de `NO_COLOR`).
+- **Barras:** `━─` con marcador de ritmo `┃` en color (`█░` en `clean`/`NO_COLOR`); `━─` para progreso discreto (tareas hechas / total). Dos espacios entre barra y números.
 - **Números:** compactos (`188.7k`, `1.05M`), porcentajes alineados a la derecha
   en columnas (`  100%`, ` 80.4%`), duraciones `340ms`, `1.2s`, `4h 25m`, `6d 23h`.
 - **Recorte:** se quitan bloques de menos a más importante antes de cortar; si
@@ -68,10 +75,15 @@ cual porque es lo que verá en los registros.
 
 ## Orden vertical (agy)
 
-1. Línea principal: `⟦mem⟧` · contexto · tokens · coste ………… HCD · modelo (rama)
-2. Unidad HCD (si hay): `◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %`
-3. Flujo del turno: paso en curso arriba, recientes debajo con `├─`, pie `└─`
-4. Cuota por grupo de modelos (`▶` el del modelo activo)
+1. Línea principal: `⟦mem⟧` · contexto · tokens (y acierto de caché) · coste ………… HCD · modelo (rama*)
+2. Línea fina de separación (`─`, con `┬` alineada a la columna en `columns`)
+3. Cuadro inferior:
+   - En terminales anchos (`columns`): izquierda con unidad HCD, flujo del turno y
+     actividad viva del agente (alerta de aprobación `⚠`, subagentes `↳`, tareas y cola);
+     derecha con cuota por grupo (`▶` el del modelo activo, `↓` si consume por encima del ritmo)
+     y, tras `├────`, servidores MCP conectados (`● nombre (tools)` · `○` desconectado)
+     y metadatos de sesión (`modo`: `plan`/`accept-edits`/`auto`, `sandbox`, `vim`, artefactos).
+   - En terminales estrechos o `stack`: actividad arriba, línea fina `─`, cuota, MCPs y modo abajo.
 
-Lo que cambia más (el flujo) queda junto a la línea principal; lo que cambia
-poco (cuota) queda al fondo.
+Lo que cambia más (el flujo y actividad del agente) queda a la izquierda junto a la línea principal;
+la telemetría estable (cuota, MCPs y modo) se agrupa a la derecha o al fondo.

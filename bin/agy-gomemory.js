@@ -24,8 +24,10 @@ Comandos
                 --scheme <nombre>      esquema de color de agy (por defecto "${DEFAULT_SCHEME}")
                 --no-scheme            no cambia colorScheme
                 --layout <modo>        organización inferior: columns (defecto) o stack
+                --style <estilo>       acabado visual: surface (defecto, sin Nerd Font), powerline (Nerd Font) o clean
                 --stack                muestra también la barra por defecto de agy
                 --no-panel | --panel   panel de cuota por grupo de modelos
+                --no-mcp   | --mcp     servidores MCP conectados en el cuadro inferior
                 --no-flow  | --flow    lista de pasos del turno (hook en hooks.json)
                 --steps <n>            pasos recientes visibles (por defecto 3)
                 --dry-run              enseña qué cambiaría sin escribir
@@ -33,21 +35,21 @@ Comandos
                 --full                 restaura settings.json completo de la copia
                 --force                restaura aunque hayas cambiado esas claves
   status      Muestra si está instalado y si sigue aplicado
-  preview     Dibuja la barra con datos de ejemplo  [--width N] [--layout columns|stack]
+  preview     Dibuja la barra con datos de ejemplo  [--width N] [--layout columns|stack] [--style surface|powerline|clean]
   help        Esta ayuda
 
 Variables: AGY_HOME (por defecto ~/.gemini/antigravity-cli),
            AGY_CONFIG_HOME (por defecto ~/.gemini/config, donde está hooks.json),
            AGY_GOMEMORY_NO_MEM=1 (no consulta la unidad HCD),
-           AGY_GOMEMORY_LAYOUT=columns|stack,
-           AGY_GOMEMORY_PANEL=0|1, AGY_GOMEMORY_FLOW=0, NO_COLOR.
+           AGY_GOMEMORY_LAYOUT=columns|stack, AGY_GOMEMORY_STYLE=surface|powerline|clean,
+           AGY_GOMEMORY_PANEL=0|1, AGY_GOMEMORY_MCP=0|1, AGY_GOMEMORY_FLOW=0, NO_COLOR.
 `;
 
 function parseArgs(argv) {
   const opts = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--scheme' || a === '--width' || a === '--steps' || a === '--layout') opts[a.slice(2)] = argv[++i];
+    if (a === '--scheme' || a === '--width' || a === '--steps' || a === '--layout' || a === '--style') opts[a.slice(2)] = argv[++i];
     else if (a.startsWith('--')) opts[a.slice(2)] = true;
     else opts._.push(a);
   }
@@ -116,9 +118,12 @@ function install(opts) {
   const prevConfig = readJson(p.config) || {};
 
   const panel = opts['no-panel'] ? false : opts.panel ? true : prevConfig.panel !== false;
+  const mcp = opts['no-mcp'] ? false : opts.mcp ? true : prevConfig.mcp !== false;
   const flow = opts['no-flow'] ? false : opts.flow ? true : prevConfig.flow !== false;
   const steps = opts.steps !== undefined ? Math.max(0, Math.min(8, parseInt(opts.steps, 10) || 0)) : prevConfig.flowSteps ?? 3;
   const layout = opts.layout === 'stack' ? 'stack' : opts.layout === 'columns' ? 'columns' : prevConfig.layout || 'columns';
+  const validStyles = new Set(['surface', 'powerline', 'clean']);
+  const style = validStyles.has(opts.style) ? opts.style : prevConfig.style || 'surface';
 
   const nodePath = which('node') || process.execPath;
   const statusLine = { type: 'command', command: `${quote(nodePath)} ${quote(p.script)}` };
@@ -149,7 +154,7 @@ function install(opts) {
   console.log(`settings: ${p.settings}`);
   for (const [k, v] of Object.entries(applied)) console.log(`  ${k}: ${show(data[k])}  →  ${show(v)}`);
   console.log(`hooks:    ${p.hooks}\n  ${HOOK_KEY}: ${flow ? 'registrar (PreInvocation, PreToolUse, PostToolUse, Stop)' : 'no'}`);
-  console.log(`panel de cuota: ${panel ? 'sí' : 'no'} · flujo: ${flow ? `sí, ${steps} pasos recientes` : 'no'} · layout: ${layout}`);
+  console.log(`panel de cuota: ${panel ? 'sí' : 'no'} · mcp: ${mcp ? 'sí' : 'no'} · flujo: ${flow ? `sí, ${steps} pasos recientes` : 'no'} · layout: ${layout} · estilo: ${style}`);
   if (opts['dry-run']) {
     console.log('\n--dry-run: no se ha escrito nada.');
     return;
@@ -164,9 +169,11 @@ function install(opts) {
     memPath: which('mem'),
     gitPath: which('git'),
     panel,
+    mcp,
     flow,
     flowSteps: steps,
     layout,
+    style,
   });
 
   let hooksState = state?.hooks || null;
@@ -264,7 +271,7 @@ function status() {
   } else {
     console.log('flujo:    desactivado');
   }
-  console.log(`panel:    ${cfg.panel === false ? 'desactivado' : '✓ cuota por grupo'} · layout: ${cfg.layout || 'columns'}`);
+  console.log(`panel:    ${cfg.panel === false ? 'desactivado' : '✓ cuota por grupo'} · mcp: ${cfg.mcp === false ? 'desactivado' : '✓ conectados'} · layout: ${cfg.layout || 'columns'} · estilo: ${cfg.style || 'surface'}`);
 }
 
 function preview(opts) {
@@ -274,17 +281,31 @@ function preview(opts) {
     context_window: {
       total_input_tokens: 184_200, total_output_tokens: 12_400,
       context_window_size: 1_048_576, used_percentage: 18,
+      current_usage: { input_tokens: 6_200, cache_read_input_tokens: 98_400, cache_creation_input_tokens: 0 },
     },
-    cost: { total_cost_usd: 0.1234 },
+    cost: { total_usd: 0.1234, estimated: true },
     quota: {
       '3p-5h': { remaining_fraction: 1 },
       '3p-weekly': { remaining_fraction: 1 },
       'gemini-5h': { remaining_fraction: 0.8041, reset_in_seconds: 15_900 },
       'gemini-weekly': { remaining_fraction: 0.9517, reset_in_seconds: 602_700 },
     },
+    vcs: { type: 'git', dirty: true },
+    cycle_mode: 'plan',
+    sandbox: { enabled: true, allow_network: true },
+    artifact_count: 2,
+    subagents: [{ name: 'research', role: 'research', status: 'running' }],
+    pending_input_count: 1,
     terminal_width: Number(opts.width) || process.stdout.columns || 120,
   };
-  const extras = { branch: 'main', hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 } };
+  const extras = {
+    branch: 'main',
+    hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 },
+    mcps: [
+      { name: 'gomemory', status: 'connected', tools: 33 },
+      { name: 'codegraph', status: 'connected', tools: 1 },
+    ],
+  };
   const flow = {
     turnStartedAt: now - 14_200,
     state: 'tool',
@@ -296,7 +317,15 @@ function preview(opts) {
       { name: 'run_command', summary: 'Repetir las pruebas', detail: 'npm test', status: 'running', startedAt: now - 2300 },
     ],
   };
-  const o = { color: !process.env.NO_COLOR, panel: !opts['no-panel'], flowSteps: 3, layout: opts.layout || 'columns', now };
+  const o = {
+    color: !process.env.NO_COLOR,
+    panel: !opts['no-panel'],
+    mcp: !opts['no-mcp'],
+    flowSteps: 3,
+    layout: opts.layout || 'columns',
+    style: opts.style || 'surface',
+    now,
+  };
   for (const line of composeLines(data, extras, opts['no-flow'] ? null : flow, o)) console.log(line);
 }
 

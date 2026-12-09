@@ -6,7 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
-const { render, renderPanel, renderHcd, composeLines, visibleWidth, extractCost, pickQuota, fmtReset } = require('../lib/statusline');
+const {
+  render, renderPanel, renderHcd, renderMcp, renderAgentMeta, renderSessionMeta,
+  discoverMcps, composeLines, visibleWidth, extractCost, extractCacheHit,
+  pickQuota, isBurningFast, fmtReset,
+} = require('../lib/statusline');
 const { applyEvent, describe, renderFlow } = require('../lib/flow');
 const FLOW_SCRIPT = path.join(__dirname, '..', 'lib', 'flow.js');
 
@@ -76,11 +80,15 @@ test('fmtReset', () => {
   assert.equal(fmtReset(undefined), '');
 });
 
-test('extractCost y pickQuota', () => {
+test('extractCost, extractCacheHit y pickQuota (incluyendo total_usd y disabled)', () => {
   assert.equal(extractCost({ cost: 0.5 }), 0.5);
+  assert.equal(extractCost({ cost: { total_usd: 0.4213, estimated: true } }), 0.4213);
   assert.equal(extractCost({ cost: { total_cost_usd: 0.2 } }), 0.2);
   assert.equal(extractCost({}), undefined);
+  assert.equal(extractCacheHit({ context_window: { current_usage: { input_tokens: 5000, cache_read_input_tokens: 95000 } } }), 95);
+  assert.equal(extractCacheHit({ context_window: { current_usage: null } }), undefined);
   assert.deepEqual(pickQuota(SAMPLE), { label: '5h', pct: 83 });
+  assert.equal(pickQuota({ ...SAMPLE, quota: { 'gemini-5h': { remaining_fraction: 1, disabled: true } } }), undefined);
   assert.equal(pickQuota({}), undefined);
 });
 
@@ -234,10 +242,14 @@ test('HCD: l\u00ednea con progreso y la principal no la repite', () => {
   assert.deepEqual(renderHcd({ id: 'HCD-1', total: 0 }, {}), []);
   const lines = composeLines({ ...SAMPLE, terminal_width: 140 }, { hcd }, null, { color: false, panel: true });
   assert.doesNotMatch(lines[0], /HCD-098/);
-  assert.match(lines[1], /^\u25c6 HCD-098/);
-  assert.match(lines[1], /Gemini/);
+  assert.match(lines[1], /^─+┬─+$/);
+  assert.match(lines[2], /^\u25c6 HCD-098/);
+  assert.match(lines[2], /Gemini/);
   const stacked = composeLines({ ...SAMPLE, terminal_width: 140 }, { hcd }, null, { color: false, panel: true, layout: 'stack' });
-  assert.match(stacked[2], /Gemini/);
+  assert.match(stacked[1], /^─+$/);
+  assert.match(stacked[2], /^\u25c6 HCD-098/);
+  assert.match(stacked[3], /^─+$/);
+  assert.match(stacked[4], /Gemini/);
 });
 
 test('install registra el hook sin tocar otros grupos; uninstall lo retira', () => {
@@ -320,17 +332,174 @@ test('install aplica colorScheme "tokyo night" por defecto y --no-scheme lo omit
   assert.equal(s2.read().colorScheme, 'light');
 });
 
-test('composeLines: layout columns coloca la cuota a la derecha sin superar el ancho', () => {
-  const extras = { branch: 'main', hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 } };
+test('composeLines: layout columns coloca cuota y MCP a la derecha alineados con ┬ y ├', () => {
+  const extras = {
+    branch: 'main',
+    hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 },
+    mcps: [
+      { name: 'gomemory', status: 'connected', tools: 33 },
+      { name: 'codegraph', status: 'connected', tools: 1 },
+    ],
+  };
   const flow = {
     turnStartedAt: 1000,
     state: 'tool',
     steps: [{ name: 'run_command', summary: 'Pruebas', detail: 'npm test', status: 'running', startedAt: 2000 }],
   };
   const cols = composeLines(SAMPLE, extras, flow, { color: false, panel: true, flowSteps: 3, layout: 'columns', width: 120, now: 3000 });
-  assert.ok(cols.slice(1).some((l) => l.includes('│') && l.includes('Gemini')));
+  const junctionCol = cols[1].indexOf('┬');
+  assert.ok(junctionCol > 0, 'línea superior con ┬');
+  const divRow = cols.find((l) => l.includes('├─') && !l.trimStart().startsWith('├─'));
+  assert.ok(divRow, 'separador interno ├ entre cuota y MCP');
+  assert.equal(divRow.indexOf('├'), junctionCol, '├ alineado con ┬');
+  const mcpRow = cols.find((l) => l.includes('mcp  ● gomemory'));
+  assert.ok(mcpRow, 'fila de MCP en la columna derecha');
+  assert.equal(mcpRow.indexOf('│'), junctionCol, '│ alineado con ┬');
   for (const line of cols) assert.ok(visibleWidth(line) <= 116, `ancho excedido: ${visibleWidth(line)}`);
 
   const stacked = composeLines(SAMPLE, extras, flow, { color: false, panel: true, flowSteps: 3, layout: 'stack', width: 120, now: 3000 });
   assert.ok(stacked.length > cols.length);
+  assert.ok(stacked.some((l) => l.startsWith('mcp  ● gomemory (33) · ● codegraph (1)')));
+
+  // Sin actividad izquierda ni HCD: no deja columna izquierda vacía.
+  const idle = composeLines(SAMPLE, { branch: 'main', mcps: extras.mcps }, null, { color: false, panel: true, width: 120 });
+  assert.match(idle[1], /^─+$/);
+  assert.ok(idle.some((l) => l.startsWith('mcp  ● gomemory')));
+});
+
+test('renderMcp: estados, contadores, ajuste progresivo y +N', () => {
+  const mcps = [
+    { name: 'gomemory', status: 'connected', tools: 33 },
+    { name: 'codegraph', status: 'connected', tools: 1 },
+    { name: 'linear', status: 'disconnected', tools: 0 },
+  ];
+  const wide = renderMcp(mcps, { color: false, width: 80 });
+  assert.deepEqual(wide, ['mcp  ● gomemory (33) · ● codegraph (1) · ○ linear']);
+
+  // Ancho intermedio: quita contadores antes de saltar de línea.
+  const mid = renderMcp(mcps, { color: false, width: 42 });
+  assert.deepEqual(mid, ['mcp  ● gomemory · ● codegraph · ○ linear']);
+
+  // Ancho estrecho con 4 servidores: envuelve en 2 líneas y resume con +N si excede.
+  const many = [...mcps, { name: 'github', status: 'connected', tools: 12 }, { name: 'slack', status: 'connected', tools: 8 }];
+  const wrapped = renderMcp(many, { color: false, width: 32, maxLines: 2 });
+  assert.ok(wrapped.length <= 2);
+  for (const l of wrapped) assert.ok(visibleWidth(l) <= 32, `excede 32: ${l}`);
+  assert.match(wrapped[wrapped.length - 1], /\+\d+$/);
+
+  assert.deepEqual(renderMcp([], { color: false, width: 80 }), []);
+});
+
+test('discoverMcps: combina AGY_HOME/mcp vivos, mcp_config.json y respeta disabled', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-gm-mcp-'));
+  const cfgHome = path.join(home, 'config');
+  fs.mkdirSync(path.join(home, 'mcp', 'gomemory'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'get_context.json'), '{}');
+  fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'save_memory.json'), '{}');
+  fs.writeFileSync(path.join(home, 'mcp', 'gomemory', 'instructions.md'), '# doc');
+  fs.mkdirSync(cfgHome, { recursive: true });
+  fs.writeFileSync(path.join(cfgHome, 'mcp_config.json'), JSON.stringify({
+    mcpServers: {
+      gomemory: { command: 'mem', args: ['mcp'] },
+      offline: { command: 'x' },
+      apagado: { command: 'y', disabled: true },
+    },
+  }));
+  const found = discoverMcps(home, {}, { AGY_HOME: home, AGY_CONFIG_HOME: cfgHome });
+  assert.deepEqual(found, [
+    { name: 'gomemory', status: 'connected', tools: 2 },
+    { name: 'offline', status: 'disconnected', tools: 0 },
+  ]);
+
+  // Si agy los pasa por stdin, se usan directamente.
+  const fromStdin = discoverMcps(home, { mcp_servers: [{ name: 'live', connected: true, tools: 5 }] }, { AGY_HOME: home, AGY_CONFIG_HOME: cfgHome });
+  assert.deepEqual(fromStdin, [{ name: 'live', status: 'connected', tools: 5 }]);
+});
+
+test('payload agy 1.5.20: disabled buckets, ritmo rápido, caché, dirty, agente y modo', () => {
+  // Buckets desactivados se ocultan en el panel.
+  const withDisabled = {
+    ...SAMPLE,
+    quota: {
+      'gemini-5h': { remaining_fraction: 1, disabled: true },
+      'gemini-weekly': { remaining_fraction: 0.2, reset_in_seconds: 500_000 }, // ritmo rápido
+      '3p-5h': { remaining_fraction: 1, disabled: true },
+    },
+  };
+  const panelLines = renderPanel(withDisabled, { color: false, width: 120 });
+  assert.equal(panelLines.length, 1);
+  assert.match(panelLines[0], /5h —/);
+  assert.match(panelLines[0], /sem .*20\.0%.*↓/);
+  assert.equal(isBurningFast(withDisabled.quota['gemini-weekly'], 604_800), true);
+  assert.equal(isBurningFast({ remaining_fraction: 0.85, reset_in_seconds: 15_900 }, 18_000), false);
+
+  // Coste estimado (~), caché hit y git dirty (*) en línea principal.
+  const mainLine = render({
+    ...SAMPLE,
+    cost: { total_usd: 0.421, estimated: true },
+    context_window: {
+      ...SAMPLE.context_window,
+      total_input_tokens: 100_000,
+      total_output_tokens: 5_000,
+      current_usage: { input_tokens: 6_000, cache_read_input_tokens: 94_000 },
+    },
+    vcs: { type: 'git', dirty: true },
+  }, { branch: 'main' }, { color: false, width: 140, panel: true });
+  assert.match(mainLine, /caché 94%/);
+  assert.match(mainLine, /~\$0\.421/);
+  assert.match(mainLine, /\(main\*\)$/);
+
+  // Actividad viva del agente (aprobación, subagentes, tareas y cola).
+  const agent = renderAgentMeta({
+    tool_confirmation_pending: true,
+    subagents: [
+      { name: 'a', role: 'research', status: 'running' },
+      { name: 'b', role: 'done-agent', status: 'completed' },
+    ],
+    task_count: 1,
+    pending_input_count: 2,
+  }, { color: false, width: 100 });
+  assert.deepEqual(agent, ['⚠ esperando aprobación · ↳ 1 subagente (research) · 1 tarea · 2 en cola']);
+  assert.deepEqual(renderAgentMeta({ agent_state: 'idle' }, { color: false, width: 100 }), []);
+
+  // Metadatos de sesión (modo, sandbox sin red, vim, artefactos).
+  const sess = renderSessionMeta({
+    cycle_mode: 'plan',
+    sandbox: { enabled: true, allow_network: false },
+    vim: { mode: 'NORMAL' },
+    artifact_count: 2,
+  }, { color: false, width: 80 });
+  assert.deepEqual(sess, ['modo  plan · sandbox sin red · vim NORMAL · 2 art.']);
+  assert.deepEqual(renderSessionMeta({}, { color: false, width: 80 }), []);
+});
+
+test('estilos visuales: surface (sin Nerd Font), powerline (con  ) y clean (sin fondos)', () => {
+  const data = {
+    ...SAMPLE,
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.7, reset_in_seconds: 10_000 },
+      'gemini-weekly': { remaining_fraction: 0.9, reset_in_seconds: 500_000 },
+    },
+    cycle_mode: 'plan',
+    sandbox: { enabled: true },
+  };
+  const extras = {
+    branch: 'main',
+    hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 },
+    mcps: [{ name: 'gomemory', status: 'connected', tools: 33 }],
+  };
+
+  const surf = composeLines(data, extras, null, { color: true, panel: true, style: 'surface', width: 120 });
+  assert.match(surf[0], /\x1b\[[0-9;]*48;2;/, 'surface usa fondo 24-bit en chips');
+  assert.ok(!surf.join('\n').includes('\uE0B6'), 'surface no depende de Nerd Font');
+  assert.ok(surf.join('\n').includes('┃'), 'surface dibuja marcador de ritmo ┃ en cuota');
+  for (const l of surf) assert.ok(visibleWidth(l) <= 116, `surface excede ancho: ${visibleWidth(l)}`);
+
+  const pwl = composeLines(data, extras, null, { color: true, panel: true, style: 'powerline', width: 120 });
+  assert.ok(pwl[0].includes('\uE0B6') && pwl[0].includes('\uE0B4'), 'powerline usa remates  ');
+  for (const l of pwl) assert.ok(visibleWidth(l) <= 116, `powerline excede ancho: ${visibleWidth(l)}`);
+
+  const clean = composeLines(data, extras, null, { color: true, panel: true, style: 'clean', width: 120 });
+  assert.doesNotMatch(clean.join('\n'), /48;2;/, 'clean no pinta fondos');
+  for (const l of clean) assert.ok(visibleWidth(l) <= 116, `clean excede ancho: ${visibleWidth(l)}`);
 });
