@@ -13,6 +13,7 @@ const { composeLines } = require('../lib/statusline');
 const PKG = require('../package.json');
 const LIB = path.join(__dirname, '..', 'lib');
 const HOOK_KEY = 'agy-gomemory-flow';
+const DEFAULT_SCHEME = 'tokyo night';
 
 const HELP = `agy-gomemory ${PKG.version} · barra de estado estilo pi-gomemory para agy
 
@@ -20,22 +21,25 @@ Uso: agy-gomemory <comando> [opciones]
 
 Comandos
   install     Aplica la configuración (guarda copia para deshacerla)
-                --scheme <nombre>  además fija colorScheme (p. ej. "tokyo night")
-                --stack            muestra también la barra por defecto de agy
+                --scheme <nombre>      esquema de color de agy (por defecto "${DEFAULT_SCHEME}")
+                --no-scheme            no cambia colorScheme
+                --layout <modo>        organización inferior: columns (defecto) o stack
+                --stack                muestra también la barra por defecto de agy
                 --no-panel | --panel   panel de cuota por grupo de modelos
                 --no-flow  | --flow    lista de pasos del turno (hook en hooks.json)
-                --steps <n>        pasos recientes visibles (por defecto 3)
-                --dry-run          enseña qué cambiaría sin escribir
+                --steps <n>            pasos recientes visibles (por defecto 3)
+                --dry-run              enseña qué cambiaría sin escribir
   uninstall   Deshace solo lo que instaló agy-gomemory
-                --full             restaura settings.json completo de la copia
-                --force            restaura aunque hayas cambiado esas claves
+                --full                 restaura settings.json completo de la copia
+                --force                restaura aunque hayas cambiado esas claves
   status      Muestra si está instalado y si sigue aplicado
-  preview     Dibuja la barra con datos de ejemplo  [--width N]
+  preview     Dibuja la barra con datos de ejemplo  [--width N] [--layout columns|stack]
   help        Esta ayuda
 
 Variables: AGY_HOME (por defecto ~/.gemini/antigravity-cli),
            AGY_CONFIG_HOME (por defecto ~/.gemini/config, donde está hooks.json),
            AGY_GOMEMORY_NO_MEM=1 (no consulta la unidad HCD),
+           AGY_GOMEMORY_LAYOUT=columns|stack,
            AGY_GOMEMORY_PANEL=0|1, AGY_GOMEMORY_FLOW=0, NO_COLOR.
 `;
 
@@ -43,7 +47,7 @@ function parseArgs(argv) {
   const opts = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--scheme' || a === '--width' || a === '--steps') opts[a.slice(2)] = argv[++i];
+    if (a === '--scheme' || a === '--width' || a === '--steps' || a === '--layout') opts[a.slice(2)] = argv[++i];
     else if (a.startsWith('--')) opts[a.slice(2)] = true;
     else opts._.push(a);
   }
@@ -114,15 +118,20 @@ function install(opts) {
   const panel = opts['no-panel'] ? false : opts.panel ? true : prevConfig.panel !== false;
   const flow = opts['no-flow'] ? false : opts.flow ? true : prevConfig.flow !== false;
   const steps = opts.steps !== undefined ? Math.max(0, Math.min(8, parseInt(opts.steps, 10) || 0)) : prevConfig.flowSteps ?? 3;
+  const layout = opts.layout === 'stack' ? 'stack' : opts.layout === 'columns' ? 'columns' : prevConfig.layout || 'columns';
 
   const nodePath = which('node') || process.execPath;
   const statusLine = { type: 'command', command: `${quote(nodePath)} ${quote(p.script)}` };
   if (opts.stack) statusLine.stack_with_default = true;
 
   const applied = { statusLine };
-  if (typeof opts.scheme === 'string' && opts.scheme.trim()) applied.colorScheme = opts.scheme.trim();
-  else if (state?.applied?.colorScheme !== undefined && same(data.colorScheme, state.applied.colorScheme)) {
-    applied.colorScheme = state.applied.colorScheme; // reinstalación: conserva el esquema ya aplicado
+  if (!opts['no-scheme']) {
+    if (typeof opts.scheme === 'string' && opts.scheme.trim()) applied.colorScheme = opts.scheme.trim();
+    else if (state?.applied?.colorScheme !== undefined && same(data.colorScheme, state.applied.colorScheme)) {
+      applied.colorScheme = state.applied.colorScheme; // reinstalación: conserva el esquema ya aplicado
+    } else {
+      applied.colorScheme = DEFAULT_SCHEME;
+    }
   }
 
   // «previous» guarda el valor original de cada clave antes de la PRIMERA instalación.
@@ -140,7 +149,7 @@ function install(opts) {
   console.log(`settings: ${p.settings}`);
   for (const [k, v] of Object.entries(applied)) console.log(`  ${k}: ${show(data[k])}  →  ${show(v)}`);
   console.log(`hooks:    ${p.hooks}\n  ${HOOK_KEY}: ${flow ? 'registrar (PreInvocation, PreToolUse, PostToolUse, Stop)' : 'no'}`);
-  console.log(`panel de cuota: ${panel ? 'sí' : 'no'} · flujo: ${flow ? `sí, ${steps} pasos recientes` : 'no'}`);
+  console.log(`panel de cuota: ${panel ? 'sí' : 'no'} · flujo: ${flow ? `sí, ${steps} pasos recientes` : 'no'} · layout: ${layout}`);
   if (opts['dry-run']) {
     console.log('\n--dry-run: no se ha escrito nada.');
     return;
@@ -157,6 +166,7 @@ function install(opts) {
     panel,
     flow,
     flowSteps: steps,
+    layout,
   });
 
   let hooksState = state?.hooks || null;
@@ -254,7 +264,7 @@ function status() {
   } else {
     console.log('flujo:    desactivado');
   }
-  console.log(`panel:    ${cfg.panel === false ? 'desactivado' : '✓ cuota por grupo'}`);
+  console.log(`panel:    ${cfg.panel === false ? 'desactivado' : '✓ cuota por grupo'} · layout: ${cfg.layout || 'columns'}`);
 }
 
 function preview(opts) {
@@ -286,7 +296,7 @@ function preview(opts) {
       { name: 'run_command', summary: 'Repetir las pruebas', detail: 'npm test', status: 'running', startedAt: now - 2300 },
     ],
   };
-  const o = { color: !process.env.NO_COLOR, panel: !opts['no-panel'], flowSteps: 3, now };
+  const o = { color: !process.env.NO_COLOR, panel: !opts['no-panel'], flowSteps: 3, layout: opts.layout || 'columns', now };
   for (const line of composeLines(data, extras, opts['no-flow'] ? null : flow, o)) console.log(line);
 }
 

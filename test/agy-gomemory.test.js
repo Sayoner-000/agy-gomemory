@@ -235,7 +235,9 @@ test('HCD: l\u00ednea con progreso y la principal no la repite', () => {
   const lines = composeLines({ ...SAMPLE, terminal_width: 140 }, { hcd }, null, { color: false, panel: true });
   assert.doesNotMatch(lines[0], /HCD-098/);
   assert.match(lines[1], /^\u25c6 HCD-098/);
-  assert.match(lines[2], /Gemini/);
+  assert.match(lines[1], /Gemini/);
+  const stacked = composeLines({ ...SAMPLE, terminal_width: 140 }, { hcd }, null, { color: false, panel: true, layout: 'stack' });
+  assert.match(stacked[2], /Gemini/);
 });
 
 test('install registra el hook sin tocar otros grupos; uninstall lo retira', () => {
@@ -304,4 +306,31 @@ test('install.sh instala y desinstala desde tarball en un comando', () => {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('install aplica colorScheme "tokyo night" por defecto y --no-scheme lo omite', () => {
+  const s1 = sandbox('{"model":"x","colorScheme":"terminal"}', '{}');
+  assert.equal(s1.run('install').status, 0);
+  assert.equal(s1.read().colorScheme, 'tokyo night');
+  assert.equal(s1.run('uninstall').status, 0);
+  assert.equal(s1.read().colorScheme, 'terminal');
+
+  const s2 = sandbox('{"model":"x","colorScheme":"light"}', '{}');
+  assert.equal(s2.run('install', '--no-scheme').status, 0);
+  assert.equal(s2.read().colorScheme, 'light');
+});
+
+test('composeLines: layout columns coloca la cuota a la derecha sin superar el ancho', () => {
+  const extras = { branch: 'main', hcd: { id: 'HCD-098', kind: 'fix', stage: 'implement', done: 2, total: 5 } };
+  const flow = {
+    turnStartedAt: 1000,
+    state: 'tool',
+    steps: [{ name: 'run_command', summary: 'Pruebas', detail: 'npm test', status: 'running', startedAt: 2000 }],
+  };
+  const cols = composeLines(SAMPLE, extras, flow, { color: false, panel: true, flowSteps: 3, layout: 'columns', width: 120, now: 3000 });
+  assert.ok(cols.slice(1).some((l) => l.includes('│') && l.includes('Gemini')));
+  for (const line of cols) assert.ok(visibleWidth(line) <= 116, `ancho excedido: ${visibleWidth(line)}`);
+
+  const stacked = composeLines(SAMPLE, extras, flow, { color: false, panel: true, flowSteps: 3, layout: 'stack', width: 120, now: 3000 });
+  assert.ok(stacked.length > cols.length);
 });

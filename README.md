@@ -5,21 +5,19 @@ Barra de estado para **Antigravity CLI (`agy`)** con el estilo de pi-gomemory
 HCD activa, modelo y rama), con instalación en un comando y rollback.
 
 ```
-⟦mem⟧ [█░░░░░░░] 18% (188.7k/1.05M) │ $0.123   Gemini 4 Neon (Medium) (main)
-◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %
-● Repetir las pruebas  npm test  2.3s
-  ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms
-  ├─ ✗ Ejecutar las pruebas  npm test  4.1s
-  ├─ ✓ grep_search  "renderPanel"  820ms
-  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior
-▶ Gemini      5h ████████░░ 80.4% · 4h 25m  │  sem ██████████ 95.2% · 6d 23h
-· Claude/GPT  5h ██████████  100% · libre   │  sem ██████████  100% · libre
+⟦mem⟧ [██░░░░░░░░░░] 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k │ $0.123                      Gemini 4 Neon (Medium) (main)
+◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %                  │  ▶ Gemini      5h  ██████░░ 80.4% · 4h 25m
+● Repetir las pruebas  npm test  2.3s                                │                sem ████████ 95.2% · 6d 23h
+  ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms         │  · Claude/GPT  5h  ████████  100% · libre
+  ├─ ✗ Ejecutar las pruebas  npm test  4.1s                          │                sem ████████  100% · libre
+  ├─ ✓ grep_search  "renderPanel"  820ms                             │
+  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior                          │
 ```
 
-De arriba abajo: línea principal, unidad HCD activa (si tiene tareas), flujo
-del turno (paso en curso arriba, recientes debajo) y cuota por grupo de modelos,
-como `/usage`. El lenguaje visual es común con pi-gomemory: ver
-[DESIGN.md](DESIGN.md).
+Línea principal arriba y debajo dos columnas limpias: **actividad a la izquierda**
+(unidad HCD y flujo del turno) y **cuota por grupo de modelos a la derecha**
+(en terminales estrechos o con `--layout stack` se apila automáticamente).
+El lenguaje visual es común con pi-gomemory: ver [DESIGN.md](DESIGN.md).
 
 Sin dependencias: solo Node ≥ 18. No usa ni lee credenciales de agy; agy
 ejecuta el script y le pasa por stdin el JSON de su barra de estado.
@@ -48,10 +46,12 @@ curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/insta
 # Ver cómo queda, sin instalar nada
 npx -y github:Sayoner-000/agy-gomemory preview
 
-# Instalar (reinicia agy después)
+# Instalar (reinicia agy después; aplica el tema "tokyo night" por defecto)
 npx -y github:Sayoner-000/agy-gomemory install
 npx -y github:Sayoner-000/agy-gomemory install --stack                 # debajo de la barra de agy
-npx -y github:Sayoner-000/agy-gomemory install --scheme "tokyo night"  # también el esquema de color
+npx -y github:Sayoner-000/agy-gomemory install --scheme "dark"         # otro esquema de color de agy
+npx -y github:Sayoner-000/agy-gomemory install --no-scheme             # no cambia tu colorScheme
+npx -y github:Sayoner-000/agy-gomemory install --layout stack          # apilado en vez de 2 columnas
 npx -y github:Sayoner-000/agy-gomemory install --steps 5               # pasos recientes visibles (0–8)
 npx -y github:Sayoner-000/agy-gomemory install --no-flow               # sin flujo (retira el hook)
 npx -y github:Sayoner-000/agy-gomemory install --no-panel              # sin panel de cuota
@@ -79,8 +79,8 @@ caché de npm ni de este repositorio. Ver también [docs/README.md](docs/README.
 2. La primera vez guarda una copia íntegra en `agy-gomemory/settings.backup.json`
    y el valor original de cada clave que va a cambiar en `agy-gomemory/state.json`.
 3. Copia `statusline.js` y un `config.json` con las rutas de `node`, `mem` y `git`.
-4. Fija `statusLine` (y `colorScheme` con `--scheme`) con escritura atómica.
-   El resto de claves no cambia.
+4. Fija `statusLine` y `colorScheme` (`"tokyo night"` por defecto, personalizable con
+   `--scheme` u omitible con `--no-scheme`) con escritura atómica. El resto de claves no cambia.
 5. Con flujo (por defecto) añade a `~/.gemini/config/hooks.json` un grupo
    propio, `agy-gomemory-flow`, para PreInvocation, PreToolUse, PostToolUse y
    Stop. Los demás grupos (como `gomemory-lifecycle`) no se tocan. El hook solo

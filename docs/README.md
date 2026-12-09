@@ -12,15 +12,13 @@ Su objetivo es mostrar de un vistazo, mientras trabajas en `agy`, la informació
 4. **Panel de cuota por grupo de modelos**: consumo de ventanas de 5 horas y semanales por grupo (por ejemplo, Gemini y Claude/GPT), marcando con `▶` el grupo activo y el tiempo restante hasta el reinicio.
 
 ```text
-⟦mem⟧ [█░░░░░░░] 18% (188.7k/1.05M) │ $0.123   Gemini 4 Neon (Medium) (main)
-◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %
-● Repetir las pruebas  npm test  2.3s
-  ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms
-  ├─ ✗ Ejecutar las pruebas  npm test  4.1s
-  ├─ ✓ grep_search  "renderPanel"  820ms
-  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior
-▶ Gemini      5h ████████░░ 80.4% · 4h 25m  │  sem ██████████ 95.2% · 6d 23h
-· Claude/GPT  5h ██████████  100% · libre   │  sem ██████████  100% · libre
+⟦mem⟧ [██░░░░░░░░░░] 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k │ $0.123                      Gemini 4 Neon (Medium) (main)
+◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %                  │  ▶ Gemini      5h  ██████░░ 80.4% · 4h 25m
+● Repetir las pruebas  npm test  2.3s                                │                sem ████████ 95.2% · 6d 23h
+  ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms         │  · Claude/GPT  5h  ████████  100% · libre
+  ├─ ✗ Ejecutar las pruebas  npm test  4.1s                          │                sem ████████  100% · libre
+  ├─ ✓ grep_search  "renderPanel"  820ms                             │
+  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior                          │
 ```
 
 ## Principios de diseño
@@ -96,8 +94,10 @@ npx -y github:Sayoner-000/agy-gomemory install
 
 Opciones útiles de `install`:
 
+- `--scheme "<nombre>"`: ajusta `colorScheme` en `settings.json` (por defecto `"tokyo night"`).
+- `--no-scheme`: instala sin modificar `colorScheme`.
+- `--layout <columns|stack>`: organiza la zona inferior en 2 columnas (defecto en terminales anchos) o apilada (`stack`).
 - `--stack`: mantiene la barra por defecto de `agy` junto con la de `agy-gomemory`.
-- `--scheme "<nombre>"`: ajusta además `colorScheme` en `settings.json` (por ejemplo, `"tokyo night"`).
 - `--steps <0-8>`: cantidad de pasos recientes visibles en el flujo del turno (por defecto `3`).
 - `--no-flow` / `--flow`: desactiva o activa el seguimiento del flujo del turno (y su hook).
 - `--no-panel` / `--panel`: oculta o muestra el panel de cuota por grupo de modelos.
@@ -110,6 +110,7 @@ Opciones útiles de `install`:
 | `AGY_HOME` | Cambia el directorio base de `agy` (por defecto `~/.gemini/antigravity-cli`). |
 | `AGY_CONFIG_HOME` | Cambia el directorio de `hooks.json` (por defecto `~/.gemini/config`). |
 | `AGY_GOMEMORY_NO_MEM=1` | Desactiva la consulta de la unidad HCD a `mem`. |
+| `AGY_GOMEMORY_LAYOUT=columns\|stack` | Fuerza el diseño en 2 columnas o apilado. |
 | `AGY_GOMEMORY_PANEL=0\|1` | Fuerza ocultar o mostrar el panel de cuota. |
 | `AGY_GOMEMORY_FLOW=0` | Desactiva la visualización del flujo del turno. |
 | `NO_COLOR=1` | Desactiva los colores ANSI en la salida. |
