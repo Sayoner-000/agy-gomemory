@@ -1,0 +1,22 @@
+{
+  "name": "agy-gomemory",
+  "version": "0.1.0",
+  "description": "Barra de estado estilo pi-gomemory para Antigravity CLI (agy), con instalación y rollback",
+  "license": "MIT",
+  "private": true,
+  "bin": {
+    "agy-gomemory": "bin/agy-gomemory.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "preview": "node bin/agy-gomemory.js preview"
+  }
+}

@@ -1,0 +1,108 @@
+# Documentación de `agy-gomemory`
+
+## ¿Qué hace este proyecto?
+
+`agy-gomemory` es una barra de estado y panel de seguimiento en terminal para **Antigravity CLI (`agy`)**, diseñada con el mismo lenguaje visual que `pi-gomemory`.
+
+Su objetivo es mostrar de un vistazo, mientras trabajas en `agy`, la información operativa más relevante sin salir de la terminal:
+
+1. **Línea principal**: insignia `⟦mem⟧`, uso de la ventana de contexto con barra de progreso, tokens consumidos, coste acumulado de la sesión, modelo activo y rama de Git actual.
+2. **Unidad HCD activa** *(opcional, vía `mem hcd show --json`)*: identificador de la unidad de cambio en curso, tipo, fase y barra de progreso de tareas completadas.
+3. **Flujo del turno**: paso que se está ejecutando en ese instante arriba, historial de pasos recientes debajo en formato de árbol (`├─` / `└─`) con su duración y resultado (`✓`, `✗`, `●`), y resumen del turno.
+4. **Panel de cuota por grupo de modelos**: consumo de ventanas de 5 horas y semanales por grupo (por ejemplo, Gemini y Claude/GPT), marcando con `▶` el grupo activo y el tiempo restante hasta el reinicio.
+
+```text
+⟦mem⟧ [█░░░░░░░] 18% (188.7k/1.05M) │ $0.123   Gemini 4 Neon (Medium) (main)
+◆ HCD-098 · fix · implement  ━━━━──────  2/5 · 40 %
+● Repetir las pruebas  npm test  2.3s
+  ├─ ✓ Corregir el ancho del panel  lib/statusline.js  650ms
+  ├─ ✗ Ejecutar las pruebas  npm test  4.1s
+  ├─ ✓ grep_search  "renderPanel"  820ms
+  └─ 5 pasos · 14.2s · 1 fallo · 1 anterior
+▶ Gemini      5h ████████░░ 80.4% · 4h 25m  │  sem ██████████ 95.2% · 6d 23h
+· Claude/GPT  5h ██████████  100% · libre   │  sem ██████████  100% · libre
+```
+
+## Principios de diseño
+
+- **Cero dependencias externas**: funciona únicamente con **Node.js ≥ 18**.
+- **Sin acceso a credenciales**: no lee tokens ni secretos de `agy`; recibe los datos directamente por `stdin` en formato JSON cuando `agy` invoca el script de barra de estado.
+- **Instalación autónoma e idempotente**: al instalar, copia los scripts necesarios a `~/.gemini/antigravity-cli/agy-gomemory/`, de modo que no depende del repositorio local ni de la caché de `npx`.
+- **Rollback seguro**: guarda una copia de seguridad de `settings.json` y registra los valores exactos de las claves modificadas para deshacer solo lo que tocó (respetando cambios posteriores del usuario salvo `--force` o `--full`).
+- **Adaptativo y accesible**: recorta bloques de menor prioridad si el terminal es estrecho, respeta `NO_COLOR=1` y usa glifos diferenciados por estado además del color (ver [../DESIGN.md](../DESIGN.md)).
+
+## Arquitectura del proyecto
+
+```text
+agy-gomemory/
+├── bin/
+│   └── agy-gomemory.js   # CLI: install, uninstall, status, preview y help
+├── lib/
+│   ├── settings.js       # Rutas de configuración, lectura segura y escritura atómica de JSON
+│   ├── statusline.js     # Renderizado de la barra, panel HCD, flujo, cuota y caché (10 s)
+│   └── flow.js           # Receptor silencioso de hooks de agy para reconstruir el flujo del turno
+├── test/
+│   └── agy-gomemory.test.js  # Suite de pruebas con node:test
+├── docs/
+│   └── README.md         # Esta documentación
+├── DESIGN.md             # Especificación del lenguaje visual, paleta y contrastes
+└── README.md             # Guía rápida en la raíz del repositorio
+```
+
+### Cómo funciona por dentro
+
+1. **Barra de estado (`lib/statusline.js`)**: `agy` ejecuta el comando configurado en `statusLine` dentro de `~/.gemini/antigravity-cli/settings.json` y le envía por `stdin` el estado actual de la sesión. El script compone las líneas ajustadas al ancho del terminal y las imprime en `stdout`.
+2. **Caché ligera**: la rama de Git y la unidad HCD (`mem hcd show --json`) se cachean durante 10 segundos por directorio de trabajo para evitar latencia en cada refresco.
+3. **Flujo del turno (`lib/flow.js`)**: `install` registra un grupo independiente llamado `agy-gomemory-flow` en `~/.gemini/config/hooks.json` para los eventos `PreInvocation`, `PreToolUse`, `PostToolUse` y `Stop`. El hook registra cada evento en un JSON temporal y **no imprime nada ni modifica permisos**; otros grupos de hooks existentes no se tocan.
+4. **Escritura atómica y restauración (`lib/settings.js`)**: antes de modificar `settings.json`, valida que sea JSON correcto, crea `settings.backup.json` la primera vez y guarda el estado previo en `state.json`.
+
+## Instalación y uso
+
+### Desde GitHub (sin clonar)
+
+```bash
+# Previsualizar cómo se ve sin modificar archivos
+npx github:Sayoner-000/agy-gomemory preview
+
+# Instalar en Antigravity CLI (reinicia agy después)
+npx github:Sayoner-000/agy-gomemory install
+```
+
+### Comandos y opciones principales
+
+| Comando | Descripción |
+|---|---|
+| `agy-gomemory preview [--width N]` | Dibuja la barra con datos de ejemplo sin instalar nada. |
+| `agy-gomemory install` | Instala la barra de estado y el hook de flujo. |
+| `agy-gomemory status` | Comprueba si está instalado y si la configuración sigue aplicada. |
+| `agy-gomemory uninstall` | Revierte solo las claves y hooks que modificó `agy-gomemory`. |
+| `agy-gomemory uninstall --full` | Restaura `settings.json` íntegro desde la copia de seguridad original. |
+| `agy-gomemory uninstall --force` | Revierte incluso si el usuario modificó esas claves manualmente después. |
+
+Opciones útiles de `install`:
+
+- `--stack`: mantiene la barra por defecto de `agy` junto con la de `agy-gomemory`.
+- `--scheme "<nombre>"`: ajusta además `colorScheme` en `settings.json` (por ejemplo, `"tokyo night"`).
+- `--steps <0-8>`: cantidad de pasos recientes visibles en el flujo del turno (por defecto `3`).
+- `--no-flow` / `--flow`: desactiva o activa el seguimiento del flujo del turno (y su hook).
+- `--no-panel` / `--panel`: oculta o muestra el panel de cuota por grupo de modelos.
+- `--dry-run`: muestra los cambios que haría sin escribir archivos.
+
+## Variables de entorno
+
+| Variable | Efecto |
+|---|---|
+| `AGY_HOME` | Cambia el directorio base de `agy` (por defecto `~/.gemini/antigravity-cli`). |
+| `AGY_CONFIG_HOME` | Cambia el directorio de `hooks.json` (por defecto `~/.gemini/config`). |
+| `AGY_GOMEMORY_NO_MEM=1` | Desactiva la consulta de la unidad HCD a `mem`. |
+| `AGY_GOMEMORY_PANEL=0\|1` | Fuerza ocultar o mostrar el panel de cuota. |
+| `AGY_GOMEMORY_FLOW=0` | Desactiva la visualización del flujo del turno. |
+| `NO_COLOR=1` | Desactiva los colores ANSI en la salida. |
+
+## Pruebas
+
+```bash
+npm test
+```
+
+Ejecuta la suite nativa de Node (`node --test test/`) que cubre renderizado, límites de ancho, tolerancia a JSON vacío o inválido, instalación, rollback seguro y captura de eventos de flujo.
