@@ -35,6 +35,7 @@ Su objetivo es mostrar de un vistazo, mientras trabajas en `agy`, la informació
 
 ```text
 agy-gomemory/
+├── install.sh            # Instalador en un comando desde GitHub (curl | bash)
 ├── bin/
 │   └── agy-gomemory.js   # CLI: install, uninstall, status, preview y help
 ├── lib/
@@ -58,14 +59,28 @@ agy-gomemory/
 
 ## Instalación y uso
 
-### Desde GitHub (sin clonar)
+### Desde GitHub en un comando (sin clonar)
+
+Con `curl` (no requiere `git` ni `npm`):
+
+```bash
+# Instalar en Antigravity CLI (reinicia agy después)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash
+
+# Previsualizar o pasar opciones
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- preview
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --stack
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- uninstall
+```
+
+O con `npx`:
 
 ```bash
 # Previsualizar cómo se ve sin modificar archivos
-npx github:Sayoner-000/agy-gomemory preview
+npx -y github:Sayoner-000/agy-gomemory preview
 
 # Instalar en Antigravity CLI (reinicia agy después)
-npx github:Sayoner-000/agy-gomemory install
+npx -y github:Sayoner-000/agy-gomemory install
 ```
 
 ### Comandos y opciones principales

@@ -24,36 +24,53 @@ como `/usage`. El lenguaje visual es común con pi-gomemory: ver
 Sin dependencias: solo Node ≥ 18. No usa ni lee credenciales de agy; agy
 ejecuta el script y le pasa por stdin el JSON de su barra de estado.
 
-## Uso
+## Instalación en un comando (desde GitHub)
+
+### Opción 1 · Script instalador (`curl`, sin clonar ni usar `npm`)
+
+```bash
+# Instalar (reinicia agy después)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash
+
+# Pasar opciones al instalador (por ejemplo --stack o --scheme)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --stack
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --scheme "tokyo night" --steps 5
+
+# Previsualizar, comprobar o desinstalar
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- preview
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- status
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- uninstall
+```
+
+### Opción 2 · Con `npx` directo desde GitHub
 
 ```bash
 # Ver cómo queda, sin instalar nada
-npx ~/home/rcw/agy-gomemory preview
+npx -y github:Sayoner-000/agy-gomemory preview
 
 # Instalar (reinicia agy después)
-npx ~/home/rcw/agy-gomemory install
-npx ~/home/rcw/agy-gomemory install --stack                 # debajo de la barra de agy
-npx ~/home/rcw/agy-gomemory install --scheme "tokyo night"  # también el esquema de color
-npx ~/home/rcw/agy-gomemory install --steps 5               # pasos recientes visibles (0–8)
-npx ~/home/rcw/agy-gomemory install --no-flow               # sin flujo (retira el hook)
-npx ~/home/rcw/agy-gomemory install --no-panel              # sin panel de cuota
-npx ~/home/rcw/agy-gomemory install --dry-run               # solo enseña los cambios
+npx -y github:Sayoner-000/agy-gomemory install
+npx -y github:Sayoner-000/agy-gomemory install --stack                 # debajo de la barra de agy
+npx -y github:Sayoner-000/agy-gomemory install --scheme "tokyo night"  # también el esquema de color
+npx -y github:Sayoner-000/agy-gomemory install --steps 5               # pasos recientes visibles (0–8)
+npx -y github:Sayoner-000/agy-gomemory install --no-flow               # sin flujo (retira el hook)
+npx -y github:Sayoner-000/agy-gomemory install --no-panel              # sin panel de cuota
+npx -y github:Sayoner-000/agy-gomemory install --dry-run               # solo enseña los cambios
 
 # Comprobar
-npx ~/home/rcw/agy-gomemory status
+npx -y github:Sayoner-000/agy-gomemory status
 
 # Rollback
-npx ~/home/rcw/agy-gomemory uninstall          # deshace solo lo que tocó
-npx ~/home/rcw/agy-gomemory uninstall --full   # restaura settings.json íntegro
+npx -y github:Sayoner-000/agy-gomemory uninstall          # deshace solo lo que tocó
+npx -y github:Sayoner-000/agy-gomemory uninstall --full   # restaura settings.json íntegro
 ```
 
-Si prefieres el comando suelto: `npm install -g ~/home/rcw/agy-gomemory` y
-después `agy-gomemory install`. Publicado en GitHub, sirve
-`npx github:<usuario>/agy-gomemory install`.
+Si prefieres el comando suelto: `npm install -g github:Sayoner-000/agy-gomemory` y
+después `agy-gomemory install`.
 
-`npx` puede ejecutarse y olvidarse: `install` copia el script a
+Tanto `install.sh` como `npx` pueden ejecutarse y olvidarse: `install` copia el script a
 `~/.gemini/antigravity-cli/agy-gomemory/`, así que la barra no depende de la
-caché de npm ni de este repositorio.
+caché de npm ni de este repositorio. Ver también [docs/README.md](docs/README.md).
 
 ## Qué hace `install`
 

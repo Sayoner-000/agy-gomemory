@@ -266,3 +266,42 @@ test('install no escribe nada si hooks.json est\u00e1 roto', () => {
   assert.equal(fs.readFileSync(s.settings, 'utf8'), '{"model":"x"}');
   assert.ok(!fs.existsSync(path.join(s.home, 'agy-gomemory')));
 });
+
+test('install.sh instala y desinstala desde tarball en un comando', () => {
+  const s = sandbox('{"model":"x"}', '{}');
+  const root = path.join(__dirname, '..');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tar-'));
+  const stage = path.join(tmp, 'agy-gomemory-main');
+  const tarball = path.join(tmp, 'agy-gomemory.tar.gz');
+  try {
+    fs.mkdirSync(stage, { recursive: true });
+    for (const item of ['bin', 'lib', 'package.json']) {
+      fs.cpSync(path.join(root, item), path.join(stage, item), { recursive: true });
+    }
+    const tar = cp.spawnSync('tar', ['-czf', tarball, '-C', tmp, 'agy-gomemory-main'], { encoding: 'utf8' });
+    assert.equal(tar.status, 0, tar.stderr);
+
+    const env = {
+      ...process.env,
+      AGY_HOME: s.home,
+      AGY_CONFIG_HOME: path.dirname(s.hooks),
+      AGY_GOMEMORY_TARBALL: tarball,
+    };
+    const inst = cp.spawnSync('bash', [path.join(root, 'install.sh')], { env, encoding: 'utf8' });
+    assert.equal(inst.status, 0, inst.stderr);
+    assert.ok(fs.existsSync(path.join(s.home, 'agy-gomemory', 'statusline.js')));
+    assert.ok(s.read().statusLine);
+    assert.ok(s.readHooks()['agy-gomemory-flow']);
+
+    const prev = cp.spawnSync('bash', [path.join(root, 'install.sh'), 'preview', '--width', '80'], { env, encoding: 'utf8' });
+    assert.equal(prev.status, 0, prev.stderr);
+    assert.match(prev.stdout, /⟦mem⟧/);
+
+    const uninst = cp.spawnSync('bash', [path.join(root, 'install.sh'), 'uninstall'], { env, encoding: 'utf8' });
+    assert.equal(uninst.status, 0, uninst.stderr);
+    assert.deepEqual(s.read(), { model: 'x' });
+    assert.deepEqual(s.readHooks(), {});
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
