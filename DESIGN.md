@@ -87,3 +87,10 @@ cual porque es lo que verá en los registros.
 
 Lo que cambia más (el flujo y actividad del agente) queda a la izquierda junto a la línea principal;
 la telemetría estable (cuota, MCPs y modo) se agrupa a la derecha o al fondo.
+
+## Cuadro de confirmación estilo OpenCode (`internal/tui`)
+
+- **Bordes:** caja redondeada `╭─ Confirmar · <título> ──╮` / `╰───╯` con acento en `accent` y bordes en `dim`.
+- **Acciones compactas (HCD-001):** `Aplicar` (`accent`/`abismo`), `Saltar` (`warnBg`/`warning`), `Cancelar` (`errBg`/`error`), `Socrática` (`lilaBg`/`lila`) y `HCD` (`lilaBg`/`lila`).
+- **Adaptabilidad:** en terminales ≥ 72 columnas las 5 acciones se muestran en 1 fila; en terminales más estrechos hacen wrap limpio en 2 filas sin exceder nunca el ancho disponible.
+- **Atajos:** `←/→`, `Tab`, `1..5`, `Enter` para elegir, `Esc`/`Ctrl+C` para cancelar sin inyectar cambios.
