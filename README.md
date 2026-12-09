@@ -34,12 +34,15 @@ ejecuta el script y le pasa por stdin el JSON de su barra de estado.
 # Instalar (reinicia agy después)
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash
 
-# Pasar opciones al instalador (por ejemplo --stack o --scheme)
+# Pasar opciones al instalador (por ejemplo --style, --stack o --scheme)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --style surface
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --style powerline
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --style clean
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --stack
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --scheme "tokyo night" --steps 5
 
-# Previsualizar, comprobar o desinstalar
-curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- preview
+# Previsualizar, comprobar o desinstalar (desde cualquier carpeta)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- preview --style powerline
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- status
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- uninstall
 ```
@@ -76,9 +79,39 @@ npx -y github:Sayoner-000/agy-gomemory uninstall --full   # restaura settings.js
 Si prefieres el comando suelto: `npm install -g github:Sayoner-000/agy-gomemory` y
 después `agy-gomemory install`.
 
-Tanto `install.sh` como `npx` pueden ejecutarse y olvidarse: `install` copia el script a
+Tanto `install.sh` como `npx` pueden ejecutarse desde cualquier carpeta y olvidarse: `install` copia el script a
 `~/.gemini/antigravity-cli/agy-gomemory/`, así que la barra no depende de la
 caché de npm ni de este repositorio. Ver también [docs/README.md](docs/README.md).
+
+## Estilos visuales (`--style`)
+
+| Estilo | Aspecto | Requisito |
+|---|---|---|
+| `surface` *(defecto)* | Chips con fondo ANSI 24-bit y barras finas `━─` con marcador de ritmo `┃` | Ninguno (sin Nerd Font) |
+| `powerline` | Mismos colores `gomemory` con cápsulas redondeadas ` ` | Nerd Font activa en tu terminal |
+| `clean` | Solo texto coloreado, sin fondos | Ninguno |
+
+Cómo cambiar de estilo desde cualquier directorio:
+
+```bash
+# Con curl (sin clonar ni usar npm)
+curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --style powerline
+
+# Con npx
+npx -y github:Sayoner-000/agy-gomemory install --style powerline
+
+# Si instalaste el comando global (`npm install -g github:Sayoner-000/agy-gomemory`)
+agy-gomemory install --style powerline
+
+# Temporalmente para una sesión, sin cambiar config.json
+AGY_GOMEMORY_STYLE=powerline agy
+```
+
+Para previsualizar un estilo antes de aplicarlo:
+
+```bash
+npx -y github:Sayoner-000/agy-gomemory preview --style powerline
+```
 
 ## Qué hace `install`
 
