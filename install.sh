@@ -77,7 +77,7 @@ main() {
 
   local cmd="install"
   case "${1:-}" in
-    install|uninstall|rollback|status|doctor|fonts|config|preview|version|help|-h|--help)
+    install|uninstall|rollback|update|status|doctor|fonts|config|preview|version|help|-h|--help)
       cmd="$1"
       shift
       ;;

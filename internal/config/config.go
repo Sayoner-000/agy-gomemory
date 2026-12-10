@@ -293,6 +293,7 @@ type Paths struct {
 	MCPConfig     string
 	InstallDir    string
 	Binary        string
+	BinLink       string
 	Config        string
 	State         string
 	Backup        string
@@ -320,6 +321,14 @@ func ResolvePaths(getenv func(string) string) Paths {
 	if filepath.Separator == '\\' {
 		binName = "agy-gomemory.exe"
 	}
+	binDir := strings.TrimSpace(getenv("AGY_GOMEMORY_BIN_DIR"))
+	if binDir == "" && strings.TrimSpace(getenv("HOME")) != "" {
+		binDir = filepath.Join(getenv("HOME"), ".local", "bin")
+	}
+	binLink := ""
+	if binDir != "" {
+		binLink = filepath.Join(binDir, binName)
+	}
 	return Paths{
 		AgyHome:       agyHome,
 		AgyConfigHome: agyConfig,
@@ -328,6 +337,7 @@ func ResolvePaths(getenv func(string) string) Paths {
 		MCPConfig:     filepath.Join(agyConfig, "mcp_config.json"),
 		InstallDir:    installDir,
 		Binary:        filepath.Join(installDir, binName),
+		BinLink:       binLink,
 		Config:        filepath.Join(installDir, "config.json"),
 		State:         filepath.Join(installDir, "state.json"),
 		Backup:        filepath.Join(installDir, "settings.backup.json"),

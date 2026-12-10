@@ -45,6 +45,8 @@ type Turn struct {
 	LastErrorTool     string `json:"lastErrorTool,omitempty"`
 	LoopWarning       string `json:"loopWarning,omitempty"`
 	LastClarifyKey    string `json:"lastClarifyKey,omitempty"`
+	PlanDone          int    `json:"planDone,omitempty"`
+	PlanTotal         int    `json:"planTotal,omitempty"`
 }
 
 // Event es el payload JSON que agy envía por stdin a los hooks.
@@ -53,6 +55,7 @@ type Event struct {
 	ConversationID     string         `json:"conversationId"`
 	RootConversationID string         `json:"rootConversationId"`
 	Cwd                string         `json:"cwd"`
+	WorkspacePaths     []string       `json:"workspacePaths"`
 	InvocationNum      *int           `json:"invocationNum"`
 	LastUserInput      string         `json:"lastUserInput"`
 	Error              any            `json:"error"`
@@ -213,6 +216,12 @@ func ApplyEvent(turn *Turn, ev Event, nowMs int64, loopThreshold int) *Turn {
 			name = "herramienta"
 		}
 		summary, detail := Describe(tc)
+		if name == "update_steps" {
+			if done, total, ok := parseUpdateSteps(tc.Args); ok {
+				turn.PlanDone = done
+				turn.PlanTotal = total
+			}
+		}
 		turn.Steps = append(turn.Steps, Step{
 			ID:        id,
 			Name:      name,
@@ -297,6 +306,31 @@ func ApplyEvent(turn *Turn, ev Event, nowMs int64, loopThreshold int) *Turn {
 
 	turn.UpdatedAt = nowMs
 	return turn
+}
+
+func parseUpdateSteps(args map[string]any) (done, total int, ok bool) {
+	if args == nil {
+		return 0, 0, false
+	}
+	raw, exists := args["steps"]
+	if !exists || raw == nil {
+		return 0, 0, false
+	}
+	list, isSlice := raw.([]any)
+	if !isSlice || len(list) == 0 {
+		return 0, 0, false
+	}
+	for _, item := range list {
+		m, isMap := item.(map[string]any)
+		if !isMap {
+			continue
+		}
+		total++
+		if st, _ := m["status"].(string); strings.EqualFold(strings.TrimSpace(st), "done") {
+			done++
+		}
+	}
+	return done, total, total > 0
 }
 
 func isTruthyError(v any) bool {

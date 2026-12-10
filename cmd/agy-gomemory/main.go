@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/privacy"
 	"github.com/Sayoner-000/agy-gomemory/internal/render"
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
+	"github.com/Sayoner-000/agy-gomemory/internal/update"
 	"github.com/Sayoner-000/agy-gomemory/internal/wizard"
 )
 
@@ -54,6 +56,11 @@ Comandos
   uninstall    Deshace solo lo instalado por agy-gomemory
                  --full                  restaura settings.json íntegro desde la copia
                  --force                 restaura aunque se hayan editado las claves
+  update       Descarga e instala la última versión desde GitHub Releases (SHA-256 verificado)
+                 --check                 solo comprueba si hay una versión más reciente
+                 --force                 reinstala aunque coincida la versión actual
+                 --version <vX.Y.Z>      instala una versión específica
+                 --repo <owner/repo>     repositorio alternativo de GitHub
   status       Muestra el estado de instalación y perfil activo
   doctor       Verifica mem, codegraph, mcp_config.json, contraste WCAG, Nerd Fonts y huérfanos
                  --clean-stale           elimina directorios MCP huérfanos detectados
@@ -100,6 +107,8 @@ func parseArgs(args []string) parsedArgs {
 		"--hide-email-mask": true,
 		"--hide-emails":     true,
 		"--confirm-hotkey":  true,
+		"--version":         true,
+		"--repo":            true,
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -312,6 +321,9 @@ func runHook(ctx context.Context) {
 		hookOut, newKey = flow.BuildPreInvocationDynamicPopup(ev.LastUserInput, ev.InvocationNum, next.LastClarifyKey)
 		if hookOut == nil {
 			cwd := ev.Cwd
+			if cwd == "" && len(ev.WorkspacePaths) > 0 {
+				cwd = ev.WorkspacePaths[0]
+			}
 			if cwd == "" {
 				cwd, _ = os.Getwd()
 			}
@@ -325,6 +337,15 @@ func runHook(ctx context.Context) {
 
 	if next != nil {
 		_ = flow.WriteTurnAtomic(ctx, file, next)
+	}
+	if ev.HookEventName == "PostToolUse" && ev.ToolCall != nil && ev.ToolCall.Name == "run_command" {
+		if cmdLine, ok := ev.ToolCall.Args["CommandLine"].(string); ok && strings.Contains(cmdLine, "mem hcd") {
+			cwd := ev.Cwd
+			if cwd == "" && len(ev.WorkspacePaths) > 0 {
+				cwd = ev.WorkspacePaths[0]
+			}
+			render.InvalidateExtrasCache(cwd)
+		}
 	}
 	if ev.HookEventName == "Stop" {
 		flow.Prune(ctx, flow.Dir(os.Getenv), now)
@@ -378,6 +399,46 @@ func runInstall(ctx context.Context, pa parsedArgs) error {
 	return install.Install(ctx, opts, os.Getenv, os.Stdout)
 }
 
+func runUpdate(ctx context.Context, pa parsedArgs) error {
+	p := config.ResolvePaths(os.Getenv)
+	repo := strings.TrimSpace(pa.flags["repo"])
+	if repo == "" {
+		repo = strings.TrimSpace(os.Getenv("AGY_GOMEMORY_REPO"))
+	}
+	targetVersion := strings.TrimSpace(pa.flags["version"])
+	if targetVersion == "" {
+		targetVersion = strings.TrimSpace(os.Getenv("AGY_GOMEMORY_VERSION"))
+	}
+
+	res, err := update.Run(ctx, update.Options{
+		Repo:           repo,
+		TargetVersion:  targetVersion,
+		CurrentVersion: config.Version,
+		BinaryPath:     p.Binary,
+		CheckOnly:      pa.bools["check"],
+		Force:          pa.bools["force"],
+	}, os.Stdout)
+	if err != nil {
+		return err
+	}
+	if !res.Updated {
+		return nil
+	}
+
+	// Re-ejecutar el nuevo binario para sincronizar hooks, shim, enlace PATH y state.json preservando config.json.
+	installArgs := []string{"install", "--yes", "--no-fonts"}
+	if pa.bools["fonts"] {
+		installArgs = []string{"install", "--yes", "--fonts"}
+	}
+	cmd := exec.CommandContext(ctx, p.Binary, installArgs...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("el binario se actualizó a v%s, pero falló al re-aplicar la configuración: %w", res.TargetVersion, err)
+	}
+	return nil
+}
+
 func runDoctor(ctx context.Context, pa parsedArgs) error {
 	p := config.ResolvePaths(os.Getenv)
 	cfg, _ := config.Load(p.Config)
@@ -393,6 +454,18 @@ func runDoctor(ctx context.Context, pa parsedArgs) error {
 	}
 	_, binErr := os.Stat(p.Binary)
 	check(binErr == nil, "binario instalado", p.Binary)
+	cliInPath, _ := exec.LookPath("agy-gomemory")
+	check(cliInPath != "", "agy-gomemory PATH", fallback(cliInPath, "no encontrado (ejecuta `agy-gomemory install --yes`)"))
+	st := install.ReadState(p.State)
+	if cfg.HideEmail {
+		if st != nil && st.Shim != nil && install.IsShimFile(st.Shim.Path) {
+			check(true, "ocultado correo", fmt.Sprintf("shim automático activo en %s (sin recargar shell)", st.Shim.Path))
+		} else if os.Getenv("AGY_GOMEMORY_WRAPPED") == "1" {
+			check(true, "ocultado correo", "wrapper PTY activo en esta sesión")
+		} else {
+			check(false, "ocultado correo", "sin shim automático activo (ejecuta `agy-gomemory install --yes`)")
+		}
+	}
 	check(rep.MemPath != "", "mem en PATH", fallback(rep.MemPath, "no encontrado"))
 	check(rep.CodegraphPath != "", "codegraph en PATH", fallback(rep.CodegraphPath, "no encontrado"))
 	check(rep.Configured["gomemory"], "MCP gomemory", fmt.Sprintf("configurado=%v · tools=%d", rep.Configured["gomemory"], rep.Connected["gomemory"]))
@@ -678,6 +751,8 @@ func main() {
 			Full:  pa.bools["full"],
 			Force: pa.bools["force"],
 		}, os.Getenv, os.Stdout)
+	case "update":
+		err = runUpdate(ctx, pa)
 	case "status":
 		install.PrintStatus(ctx, os.Getenv, os.Stdout)
 	case "doctor":

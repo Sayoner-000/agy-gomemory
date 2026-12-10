@@ -31,17 +31,18 @@ Cuando la unidad HCD activa está en etapa `clarify`, la línea HCD muestra el i
 ```text
 agy-gomemory/
 ├── cmd/agy-gomemory/
-│   └── main.go               # CLI: install, run, fonts, config, preview, status, doctor, statusline, hook, uninstall
+│   └── main.go               # CLI: install, update, run, fonts, config, preview, status, doctor, statusline, hook, uninstall
 ├── internal/
 │   ├── config/               # Config en config.json, defaults, normalización y variables AGY_GOMEMORY_*
 │   ├── flow/                 # Seguimiento del turno, loopBreaker y popup dinámico PreInvocation (/socratica, /plan, HCD)
 │   ├── fonts/                # 4 Nerd Fonts embebidas (FiraCode, JetBrainsMono, MesloLGS, Symbols) e instalador offline
-│   ├── install/              # Instalación atómica, backup, state.json, hooks.json, mcp_config.json y bloques de shell
+│   ├── install/              # Instalación atómica, backup, state.json, hooks.json, mcp_config.json, shim agy y symlink PATH
 │   ├── mcp/                  # Descubrimiento de MCPs configurados y detección de directorios huérfanos
 │   ├── privacy/              # Wrapper PTY en macOS y Linux (/dev/ptmx) y StreamFilter ANSI-safe
 │   ├── render/               # Barra principal, panel de cuota, MCPs, flujo y badge HCD
 │   ├── theme/                # 9 paletas WCAG, 4 estilos visuales y overrides custom (#RRGGBB)
 │   ├── tui/                  # ConfirmBox reutilizable estilo OpenCode con lectura no bloqueante de Esc
+│   ├── update/               # Auto-actualización desde GitHub Releases con verificación SHA256SUMS.txt
 │   └── wizard/               # Asistente interactivo TTY con vista previa en vivo y confirmaciones por archivo
 ├── hcd/                      # Unidades HCD documentadas con su evidencia
 ├── docs/README.md            # Referencia técnica
@@ -63,17 +64,17 @@ agy-gomemory/
 
 - En `PreToolUse`, `PostToolUse` y `Stop`, actualiza el archivo temporal del turno y detecta bucles de error (`loop_breaker`).
 - En `PreInvocation`, si `auto_hcd_clarify` está activo:
-  - Detecta invocaciones a `/socratica`, `/socratic-q`, `/plan` o `/grill-me` en `lastUserInput` y emite `{"injectSteps":[{"systemMessage":"..."}]}` para abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración antes de modificar archivos.
-  - Si no hubo comando de aclaración, consulta `mem hcd show --json` y emite `injectSteps` una sola vez por `definition_revision` cuando `stage == "clarify"` o `next_action.skill == "hcd-clarify"`.
+  - Detecta invocaciones a `/socratica`, `/socratic-q`, `/plan` o `/grill-me` en `lastUserInput` (en la primera invocación del turno `invocationNum == 0`) y emite `{"injectSteps":[{"ephemeralMessage":"..."}]}` para abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración antes de modificar archivos.
+  - Si no hubo comando de aclaración, consulta `mem hcd show --json` (usando `cwd` o `workspacePaths[0]`) y emite `injectSteps` con `ephemeralMessage` una sola vez por `definition_revision` cuando `stage == "clarify"` o `next_action.skill == "hcd-clarify"`.
   - Al ejecutarse sobre hooks oficiales de `agy`, funciona en macOS, Linux y Windows.
 
-### 3. Wrapper PTY (`run`): privacidad del encabezado
+### 3. Wrapper PTY (`run`) y shim automático: privacidad del encabezado
 
-En macOS (`darwin`) y Linux (`linux`), `agy-gomemory run` ejecuta `agy` dentro de un pseudoterminal (`/dev/ptmx`) propagando modo raw, redimensionado (`SIGWINCH`), toda la entrada de teclado sin interceptar atajos y el código de salida.
+En macOS (`darwin`) y Linux (`linux`), `agy-gomemory run` ejecuta `agy` dentro de un pseudoterminal (`/dev/ptmx`) propagando modo raw, redimensionado (`SIGWINCH`), toda la entrada de teclado sin interceptar atajos y el código de salida, con guardia anti-recursión (`AGY_GOMEMORY_WRAPPED=1`).
 
 `StreamFilter` filtra direcciones de correo en la salida preservando el ancho exacto en columnas (con espacios o con `hide_email_mask`) sin alterar secuencias ANSI CSI/OSC ni romper correos partidos entre lecturas.
 
-El bloque gestionado `# >>> agy-gomemory hide-email >>>` se instala en el perfil principal (`~/.zshrc` o `~/.bashrc`) y en el secundario si existe en `HOME`, y se retira limpio con `uninstall`.
+Durante `install`, si el binario `agy` reside en un directorio escribible por el usuario (por defecto `~/.local/bin/agy`), `agy-gomemory` lo renombra atómicamente a `.agy-real` e instala un shim POSIX (`# agy-gomemory-shim`) con fallback directo a `.agy-real` si `agy-gomemory` se borra. Esto activa el enmascaramiento de inmediato sin recargar `~/.zshrc` ni abrir otra terminal; `uninstall` restaura `.agy-real` → `agy`. Solo se recurre al bloque de shell RC como respaldo si el directorio de `agy` no es escribible.
 
 ### 4. Nerd Fonts embebidas (`fonts`)
 

@@ -20,17 +20,20 @@ func TestPreInvocationHCDClarifyEmitsOncePerRevision(t *testing.T) {
 	if out == nil || len(out.InjectSteps) != 1 {
 		t.Fatalf("se esperaba 1 injectStep, got %+v", out)
 	}
-	msg := out.InjectSteps[0].SystemMessage
+	msg := out.InjectSteps[0].EphemeralMessage
 	if !strings.Contains(msg, "HCD-001") || !strings.Contains(msg, "ask_question") || !strings.Contains(msg, "3 preguntas") {
 		t.Fatalf("mensaje de PreInvocation incompleto: %q", msg)
 	}
-	// Verificar serialización JSON exacta del contrato oficial de agy.
+	// Verificar serialización JSON exacta del contrato real de agy (ephemeralMessage).
 	raw, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"injectSteps"`) || !strings.Contains(string(raw), `"systemMessage"`) {
+	if !strings.Contains(string(raw), `"injectSteps"`) || !strings.Contains(string(raw), `"ephemeralMessage"`) {
 		t.Fatalf("JSON inválido para contrato PreInvocation: %s", string(raw))
+	}
+	if strings.Contains(string(raw), `"systemMessage"`) {
+		t.Fatalf("PreInvocation no debe usar systemMessage (agy lo ignora): %s", string(raw))
 	}
 
 	// Segunda llamada con la misma revisión debe deduplicarse (nil).
@@ -58,34 +61,37 @@ func TestPreInvocationHCDClarifyEmitsOncePerRevision(t *testing.T) {
 }
 
 func TestPreInvocationDynamicPopupSocraticaAndPlan(t *testing.T) {
-	inv1 := 1
-	out, key := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv1, "")
+	inv0 := 0
+	out, key := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv0, "")
 	if out == nil || len(out.InjectSteps) != 1 {
 		t.Fatalf("se esperaba 1 injectStep para /socratica, got %+v", out)
 	}
-	if !strings.Contains(out.InjectSteps[0].SystemMessage, "ask_question") || !strings.Contains(out.InjectSteps[0].SystemMessage, "/socratica") {
-		t.Fatalf("mensaje inesperado para /socratica: %q", out.InjectSteps[0].SystemMessage)
+	if !strings.Contains(out.InjectSteps[0].EphemeralMessage, "ask_question") || !strings.Contains(out.InjectSteps[0].EphemeralMessage, "/socratica") {
+		t.Fatalf("mensaje inesperado para /socratica: %q", out.InjectSteps[0].EphemeralMessage)
 	}
 	// Misma invocación no duplica.
-	if dup, _ := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv1, key); dup != nil {
+	if dup, _ := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv0, key); dup != nil {
 		t.Fatalf("no debía duplicar en la misma invocación: %+v", dup)
 	}
+	// Invocaciones posteriores del mismo turno (invocationNum > 0) no deben re-emitir.
+	inv1 := 1
+	if later, _ := BuildPreInvocationDynamicPopup("/plan migrar base de datos", &inv1, ""); later != nil {
+		t.Fatalf("no debía emitir cuando invocationNum=%d: %+v", inv1, later)
+	}
 
-	inv2 := 2
-	outPlan, keyPlan := BuildPreInvocationDynamicPopup("/plan migrar base de datos", &inv2, key)
+	outPlan, keyPlan := BuildPreInvocationDynamicPopup("/plan migrar base de datos", &inv0, key)
 	if outPlan == nil || len(outPlan.InjectSteps) != 1 {
 		t.Fatalf("se esperaba 1 injectStep para /plan, got %+v", outPlan)
 	}
-	if !strings.Contains(outPlan.InjectSteps[0].SystemMessage, "ask_question") || !strings.Contains(outPlan.InjectSteps[0].SystemMessage, "/plan") {
-		t.Fatalf("mensaje inesperado para /plan: %q", outPlan.InjectSteps[0].SystemMessage)
+	if !strings.Contains(outPlan.InjectSteps[0].EphemeralMessage, "ask_question") || !strings.Contains(outPlan.InjectSteps[0].EphemeralMessage, "/plan") {
+		t.Fatalf("mensaje inesperado para /plan: %q", outPlan.InjectSteps[0].EphemeralMessage)
 	}
 	if keyPlan == key {
 		t.Fatal("se esperaba clave distinta para /plan")
 	}
 
 	// Una ruta de archivo que contiene "socratica" o "plan" no debe disparar el popup.
-	inv3 := 3
-	if none, _ := BuildPreInvocationDynamicPopup("revisa skills/socratica/SKILL.md y docs/plan/v1.md", &inv3, ""); none != nil {
+	if none, _ := BuildPreInvocationDynamicPopup("revisa skills/socratica/SKILL.md y docs/plan/v1.md", &inv0, ""); none != nil {
 		t.Fatalf("una ruta de archivo no debe disparar el popup dinámico: %+v", none)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Sayoner-000/agy-gomemory/internal/config"
+	"github.com/Sayoner-000/agy-gomemory/internal/flow"
 	"github.com/Sayoner-000/agy-gomemory/internal/mcp"
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
 )
@@ -83,5 +84,24 @@ func TestRenderHCDClarifyBadge(t *testing.T) {
 	}
 	if VisibleWidth(lines[0]) > 80 {
 		t.Fatalf("línea excede 80 cols: %d", VisibleWidth(lines[0]))
+	}
+}
+
+func TestSyncHCDWithPlanStepsUpdatesProgressBar(t *testing.T) {
+	hcd := &HCDInfo{ID: "HCD-002", Kind: "feature", Stage: "implement", Done: 0, Total: 6}
+	turn := &flow.Turn{PlanDone: 3, PlanTotal: 6}
+	synced := syncHCDWithPlanSteps(hcd, turn)
+	if synced.Done != 3 || synced.Total != 6 {
+		t.Fatalf("synced=%d/%d want 3/6", synced.Done, synced.Total)
+	}
+	if hcd.Done != 0 {
+		t.Fatal("syncHCDWithPlanSteps no debe mutar el struct original")
+	}
+
+	// Si HCD ya está en close con 6/6 verificadas, no debe retroceder.
+	closed := &HCDInfo{ID: "HCD-002", Kind: "feature", Stage: "close", Done: 6, Total: 6}
+	syncedClosed := syncHCDWithPlanSteps(closed, &flow.Turn{PlanDone: 2, PlanTotal: 6})
+	if syncedClosed.Done != 6 {
+		t.Fatalf("no debe retroceder HCD verificado: got %d want 6", syncedClosed.Done)
 	}
 }

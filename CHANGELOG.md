@@ -4,6 +4,17 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Subcomando `agy-gomemory update` (`--check`, `--force`, `--version`, `--repo`) en `internal/update` con descarga HTTPS desde GitHub Releases, verificación estricta de `SHA256SUMS.txt`, reemplazo atómico del binario y re-aplicación automática de configuración preservando `config.json`.
+- Enlace simbólico global automático en `~/.local/bin/agy-gomemory` (`AGY_GOMEMORY_BIN_DIR`) gestionado por `install` y retirado por `uninstall`.
+- Shim POSIX transparente `# agy-gomemory-shim` en `~/.local/bin/agy` (moviendo el binario real a `.agy-real` en el mismo directorio, con fallback seguro y rollback exacto en `uninstall`) para que el enmascaramiento de correo funcione al instante sin `source ~/.zshrc`.
+
+### Fixed
+- Hook `PreInvocation` (`internal/flow/hcd_clarify.go`): cambiado `InjectStep` de `systemMessage` a `ephemeralMessage` (contrato real que procesa `agy`), filtrado el popup dinámico de `/plan` y `/socratica` a `invocationNum == 0`, y añadido `workspacePaths` como respaldo de `cwd` en `flow.Event`.
+- `install` actualiza `config.json` con `config.Version` vigente y `doctor` verifica `agy-gomemory` en `PATH` y el estado del shim de ocultado de correo.
+
 ## [v2.1.0] - 2026-12-09
 
 Soporte nativo de PTY en macOS para ocultar el correo en el encabezado, popup dinámico de aclaración al invocar `/socratica` y `/plan` sin interceptar `Ctrl+O`, cuatro Nerd Fonts embebidas en el binario instalador y marca simplificada `mem`.

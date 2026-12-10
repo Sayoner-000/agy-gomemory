@@ -47,3 +47,26 @@ func TestApplyEventAndLoopBreaker(t *testing.T) {
 		t.Fatalf("un paso exitoso debe limpiar loopBreaker: %+v", turn)
 	}
 }
+
+func TestApplyEventTracksUpdateStepsProgress(t *testing.T) {
+	turn := ApplyEvent(nil, Event{
+		HookEventName:  "PreToolUse",
+		ConversationID: "conv-steps",
+		ToolCall: &ToolCallEvent{
+			ID:   "call-steps-1",
+			Name: "update_steps",
+			Args: map[string]any{
+				"steps": []any{
+					map[string]any{"title": "Paso 1", "status": "done"},
+					map[string]any{"title": "Paso 2", "status": "done"},
+					map[string]any{"title": "Paso 3", "status": "in_progress"},
+					map[string]any{"title": "Paso 4", "status": "pending"},
+				},
+			},
+		},
+	}, 1000, 3)
+
+	if turn.PlanDone != 2 || turn.PlanTotal != 4 {
+		t.Fatalf("PlanDone/PlanTotal=%d/%d want 2/4", turn.PlanDone, turn.PlanTotal)
+	}
+}
