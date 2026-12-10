@@ -4,6 +4,28 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.4.0] - 2026-12-09
+
+Las preguntas que hace el modelo con `ask_question` aparecen en una ventana centrada encima de `agy`, con el formato de pi-gomemory, y la opción elegida se marca en el prompt de `agy`. `Ctrl+O` vuelve a funcionar en terminales con el protocolo de teclado Kitty.
+
+### Added
+- Ventana de preguntas en `agy-gomemory run`. Cuando el modelo llama a `ask_question`, el hook `PreToolUse` lee las preguntas y avisa a `run` con `SIGUSR1` y un archivo JSON en un directorio privado de la sesión. `run` abre una ventana por pregunta; al elegir la opción n teclea en el prompt de `agy` n-1 flechas abajo y `Enter`, y luego abre la pregunta siguiente. "Escribir respuesta…" lleva a la opción Write-in de `agy` y `Esc` cierra la ventana sin teclear nada.
+- Variables `AGY_GOMEMORY_PTY_PID` y `AGY_GOMEMORY_OVERLAY_FILE`, que `run` exporta a `agy` y a sus hooks cuando `confirm_box` está activo.
+- Teclas `j`/`k` para moverse y `6` para elegir en la ventana.
+
+### Changed
+- La ventana (y la que abre `Ctrl+O`) se dibuja centrada encima de la interfaz de `agy` en lugar de ocupar la pantalla alterna. Mide el 84 % del ancho del terminal, entre 32 y 86 columnas, y parte en varias líneas los textos largos. Al cerrarla, `run` cambia el tamaño del PTY una fila y lo restaura para que `agy` repinte.
+- `PreInvocation` ya no abre ninguna ventana con `/plan`, `/socratica` o HCD `clarify`: solo pide al modelo que pregunte con `ask_question`, y esas preguntas son las que muestra la ventana.
+- El teclado se lee en un solo sitio: una goroutine lee la entrada y tanto el reenvío a `agy` como la ventana consumen del mismo canal.
+- La ayuda de `--confirm-box` y la documentación explican que en `run` la ventana se activa con `confirm_box` en `config.json` o con `AGY_GOMEMORY_CONFIRM_BOX=1`.
+
+### Fixed
+- `Ctrl+O` no abría el cuadro en Ghostty, Kitty y otras terminales que envían las teclas con el protocolo Kitty (`CSI u`) o con `modifyOtherKeys`. El atajo se reconoce en los tres formatos, se descartan los eventos de soltar tecla y la ventana entiende `Enter`, `Esc`, `Tab`, flechas y `Ctrl+C` en formato `CSI u`.
+- Pulsar solo `Esc` ya no deja la ventana esperando más teclas cuando la entrada no es un descriptor de archivo.
+
+### Security
+- `run` valida cada petición antes de pintarla: tamaño máximo de 16 KB, sin caracteres de control en títulos, preguntas ni opciones, y solo acepta como teclas a inyectar `Esc` o texto imprimible con flechas abajo y `Enter` final. El archivo de la petición se escribe con permisos `0600` dentro de un directorio `0700` que se borra al salir.
+
 ## [v2.3.0] - 2026-12-09
 
 Migración a arquitectura hexagonal de 4 capas, pipeline de CI con pruebas de límites arquitectónicos y cobertura mínima del 80 %, corrección de diez bugs internos (B1 a B10) y reconexión del cuadro de confirmación sobre PTY.
@@ -63,14 +85,14 @@ Soporte nativo de PTY en macOS para ocultar el correo en el encabezado, popup di
 Reescritura completa a un binario único en Go 1.27 sin dependencias de Node.js, con instalador interactivo, privacidad de terminal mediante PTY y cuadro de confirmación integrado con HCD y Socrática.
 
 ### Added
-- **Binario único en Go 1.27** (`cmd/agy-gomemory`, `internal/*`) con compilación multiplataforma (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) y verificación `SHA256SUMS.txt` en `install.sh` y GitHub Actions.
-- **Asistente interactivo TTY** (`internal/wizard`): detección de `agy`, `mem` y `codegraph`, vista previa en vivo de la barra y confirmaciones individuales antes de modificar `settings.json`, `hooks.json`, `mcp_config.json` y el perfil de shell.
-- **9 paletas curadas WCAG ≥ 4.5:1 y 4 estilos visuales** (`internal/theme`): `gomemory`, `claude`, `tokyo`, `nord`, `catppuccin`, `rosepine`, `dracula`, `obsidian`, `emerald`, overrides `--set-color rol=#RRGGBB` y estilos `surface`, `capsule`, `powerline`, `clean`.
-- **Wrapper PTY de privacidad (`agy-gomemory run`)** (`internal/privacy`): oculta direcciones de correo electrónico en el encabezado de `agy` CLI preservando el ancho exacto en columnas y dejando intactas las secuencias ANSI (CSI/OSC) y el redimensionado `SIGWINCH`.
-- **Cuadro de confirmación rápido estilo OpenCode** (`internal/tui`, `HCD-001`): atajo PTY configurable (`Ctrl+O` por defecto) que abre en pantalla alterna temporal 5 acciones compactas (`Aplicar`, `Saltar`, `Cancelar`, `Socrática`, `HCD`) con ajuste automático para terminales de ≤ 80 columnas.
-- **Integración automática con aclaraciones HCD**: el hook `PreInvocation` emite `injectSteps` una sola vez por `definition_revision` cuando `mem hcd show --json` reporta `stage == "clarify"`, y `statusLine` muestra el indicador informativo `⚠ aclarar`.
-- **Diagnóstico `agy-gomemory doctor`**: comprueba `mem`, `codegraph`, `mcp_config.json`, contraste WCAG y limpieza de directorios MCP huérfanos (`--clean-stale`).
-- **Loop breaker fail-open** en `internal/flow`: alerta visual cuando una misma herramienta falla 3 veces seguidas.
+- Binario único en Go 1.27 (`cmd/agy-gomemory`, `internal/*`) con compilación multiplataforma (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) y verificación `SHA256SUMS.txt` en `install.sh` y GitHub Actions.
+- Asistente interactivo TTY (`internal/wizard`) con detección de `agy`, `mem` y `codegraph`, vista previa en vivo de la barra y confirmaciones individuales antes de modificar `settings.json`, `hooks.json`, `mcp_config.json` y el perfil de shell.
+- 9 paletas con contraste WCAG ≥ 4.5:1 y 4 estilos visuales (`internal/theme`): `gomemory`, `claude`, `tokyo`, `nord`, `catppuccin`, `rosepine`, `dracula`, `obsidian`, `emerald`, overrides `--set-color rol=#RRGGBB` y estilos `surface`, `capsule`, `powerline`, `clean`.
+- Wrapper PTY de privacidad `agy-gomemory run` (`internal/privacy`), que oculta direcciones de correo electrónico en el encabezado de `agy` CLI preservando el ancho exacto en columnas y dejando intactas las secuencias ANSI (CSI/OSC) y el redimensionado `SIGWINCH`.
+- Cuadro de confirmación rápido estilo OpenCode (`internal/tui`, `HCD-001`) con un atajo PTY configurable (`Ctrl+O` por defecto) que abre en pantalla alterna temporal 5 acciones compactas (`Aplicar`, `Saltar`, `Cancelar`, `Socrática`, `HCD`) con ajuste automático para terminales de ≤ 80 columnas.
+- Aclaraciones HCD automáticas: el hook `PreInvocation` emite `injectSteps` una sola vez por `definition_revision` cuando `mem hcd show --json` reporta `stage == "clarify"`, y `statusLine` muestra el indicador informativo `⚠ aclarar`.
+- Diagnóstico `agy-gomemory doctor`, que comprueba `mem`, `codegraph`, `mcp_config.json`, contraste WCAG y limpieza de directorios MCP huérfanos (`--clean-stale`).
+- Loop breaker fail-open en `internal/flow`, con una alerta visual cuando una misma herramienta falla 3 veces seguidas.
 
 ### Changed
 - `install` y `uninstall` gestionan de forma atómica e idempotente el bloque de shell `agy() → agy-gomemory run "$@"` en `~/.bashrc` o `~/.zshrc` cuando `hide_email` o `confirm_box` están activos.
