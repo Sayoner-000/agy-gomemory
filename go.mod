@@ -1,6 +1,6 @@
 module github.com/Sayoner-000/agy-gomemory
 
-go 1.27.5
+go 1.27.4
 
 require golang.org/x/term v0.49.0
 

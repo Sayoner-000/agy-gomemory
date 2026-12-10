@@ -11,7 +11,7 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
 )
 
-const Version = "2.0.0"
+const Version = "2.1.0"
 
 // Preset controla la densidad inicial de widgets.
 type Preset string
@@ -79,7 +79,7 @@ func Default() Config {
 		Style:                theme.StyleSurface,
 		Preset:               PresetCockpit,
 		Layout:               LayoutColumns,
-		Brand:                "⟦mem⟧",
+		Brand:                "mem",
 		BarMode:              BarContext,
 		Panel:                true,
 		MCP:                  true,
@@ -93,8 +93,8 @@ func Default() Config {
 		LoopBreakerThreshold: 3,
 		StackWithDefault:     false,
 		HideEmail:            true,
-		ConfirmBox:           true,
-		ConfirmHotkey:        "ctrl+o",
+		ConfirmBox:           false,
+		ConfirmHotkey:        "",
 		AutoHCDClarify:       true,
 	}
 }
@@ -157,8 +157,8 @@ func (c *Config) Normalize() {
 	if c.BarMode != BarContext && c.BarMode != BarQuota && c.BarMode != BarBoth {
 		c.BarMode = BarContext
 	}
-	if strings.TrimSpace(c.Brand) == "" {
-		c.Brand = "⟦mem⟧"
+	if strings.TrimSpace(c.Brand) == "" || strings.TrimSpace(c.Brand) == "⟦mem⟧" {
+		c.Brand = "mem"
 	}
 	if c.FlowSteps < 0 {
 		c.FlowSteps = 0
@@ -178,11 +178,7 @@ func (c *Config) Normalize() {
 		}
 		c.HideEmails = clean
 	}
-	hk := strings.ToLower(strings.TrimSpace(c.ConfirmHotkey))
-	if hk == "" {
-		hk = "ctrl+o"
-	}
-	c.ConfirmHotkey = hk
+	c.ConfirmHotkey = strings.ToLower(strings.TrimSpace(c.ConfirmHotkey))
 }
 
 // ApplyEnv aplica variables AGY_GOMEMORY_* por encima del config cargado.

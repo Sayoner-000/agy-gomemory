@@ -5,9 +5,59 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var (
+	socraticaCmdRe = regexp.MustCompile(`(?i)(?:^|\s)/socratic(?:a|-q)(?:$|\s|[,.:;?!])`)
+	planCmdRe      = regexp.MustCompile(`(?i)(?:^|\s)/(?:plan|grill-me)(?:$|\s|[,.:;?!])`)
+)
+
+// DetectDynamicClarifyTrigger identifica si el prompt del usuario invoca
+// /socratica (o /socratic-q) o /plan (o /grill-me) para disparar el popup dinámico.
+func DetectDynamicClarifyTrigger(userInput string) string {
+	s := strings.TrimSpace(userInput)
+	if s == "" {
+		return ""
+	}
+	if socraticaCmdRe.MatchString(s) {
+		return "socratica"
+	}
+	if planCmdRe.MatchString(s) {
+		return "plan"
+	}
+	return ""
+}
+
+// BuildPreInvocationDynamicPopup construye un HookOutput dinámico cuando el usuario
+// invoca /socratica o /plan para abrir el selector interactivo ask_question.
+func BuildPreInvocationDynamicPopup(userInput string, invocationNum *int, lastNotifiedKey string) (*HookOutput, string) {
+	trigger := DetectDynamicClarifyTrigger(userInput)
+	if trigger == "" {
+		return nil, lastNotifiedKey
+	}
+	var key string
+	if invocationNum != nil {
+		key = fmt.Sprintf("dynamic:%s:%d", trigger, *invocationNum)
+	} else {
+		key = fmt.Sprintf("dynamic:%s:%s", trigger, strings.TrimSpace(userInput))
+	}
+	if key == lastNotifiedKey {
+		return nil, lastNotifiedKey
+	}
+	var msg string
+	switch trigger {
+	case "socratica":
+		msg = "[agy-gomemory Socrática] Se invocó /socratica. Abre de inmediato el popup interactivo nativo usando la herramienta ask_question para formular y aclarar las preguntas con el usuario (máximo 3 preguntas concretas, opción recomendada primero y respuesta libre disponible) antes de modificar archivos o ejecutar cambios."
+	case "plan":
+		msg = "[agy-gomemory Plan] Se invocó /plan. Antes de cerrar el plan o modificar archivos, abre el popup interactivo nativo usando la herramienta ask_question para formular y aclarar ambigüedades, alcance o decisiones de diseño (máximo 3 preguntas concretas con la opción recomendada primero)."
+	}
+	return &HookOutput{
+		InjectSteps: []InjectStep{{SystemMessage: msg}},
+	}, key
+}
 
 // HCDClarifyState modela los campos relevantes de `mem hcd show --json`.
 type HCDClarifyState struct {

@@ -240,7 +240,7 @@ func RenderMain(data InputData, extras Extras, opts Options, hcdLine bool) strin
 
 	brand := opts.Config.Brand
 	if brand == "" {
-		brand = "⟦mem⟧"
+		brand = "mem"
 	}
 	logo := p.Paint("accent", brand, true)
 	if p.Enabled && p.Style != theme.StyleClean {

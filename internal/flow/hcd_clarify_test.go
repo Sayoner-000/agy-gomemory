@@ -56,3 +56,36 @@ func TestPreInvocationHCDClarifyEmitsOncePerRevision(t *testing.T) {
 		t.Fatalf("no debía emitir fuera de stage=clarify: %+v", out4)
 	}
 }
+
+func TestPreInvocationDynamicPopupSocraticaAndPlan(t *testing.T) {
+	inv1 := 1
+	out, key := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv1, "")
+	if out == nil || len(out.InjectSteps) != 1 {
+		t.Fatalf("se esperaba 1 injectStep para /socratica, got %+v", out)
+	}
+	if !strings.Contains(out.InjectSteps[0].SystemMessage, "ask_question") || !strings.Contains(out.InjectSteps[0].SystemMessage, "/socratica") {
+		t.Fatalf("mensaje inesperado para /socratica: %q", out.InjectSteps[0].SystemMessage)
+	}
+	// Misma invocación no duplica.
+	if dup, _ := BuildPreInvocationDynamicPopup("/socratica quiero rediseñar el login", &inv1, key); dup != nil {
+		t.Fatalf("no debía duplicar en la misma invocación: %+v", dup)
+	}
+
+	inv2 := 2
+	outPlan, keyPlan := BuildPreInvocationDynamicPopup("/plan migrar base de datos", &inv2, key)
+	if outPlan == nil || len(outPlan.InjectSteps) != 1 {
+		t.Fatalf("se esperaba 1 injectStep para /plan, got %+v", outPlan)
+	}
+	if !strings.Contains(outPlan.InjectSteps[0].SystemMessage, "ask_question") || !strings.Contains(outPlan.InjectSteps[0].SystemMessage, "/plan") {
+		t.Fatalf("mensaje inesperado para /plan: %q", outPlan.InjectSteps[0].SystemMessage)
+	}
+	if keyPlan == key {
+		t.Fatal("se esperaba clave distinta para /plan")
+	}
+
+	// Una ruta de archivo que contiene "socratica" o "plan" no debe disparar el popup.
+	inv3 := 3
+	if none, _ := BuildPreInvocationDynamicPopup("revisa skills/socratica/SKILL.md y docs/plan/v1.md", &inv3, ""); none != nil {
+		t.Fatalf("una ruta de archivo no debe disparar el popup dinámico: %+v", none)
+	}
+}

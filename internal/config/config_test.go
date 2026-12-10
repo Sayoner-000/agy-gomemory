@@ -7,14 +7,14 @@ import (
 
 func TestConfirmBoxConfigDefaultsPersistAndEnv(t *testing.T) {
 	cfg := Default()
-	if !cfg.ConfirmBox {
-		t.Fatal("ConfirmBox debe estar activo por defecto")
+	if cfg.ConfirmBox {
+		t.Fatal("ConfirmBox (atajo Ctrl+O) debe estar desactivado por defecto")
 	}
-	if cfg.ConfirmHotkey != "ctrl+o" {
-		t.Fatalf("ConfirmHotkey defecto=%q want ctrl+o", cfg.ConfirmHotkey)
+	if cfg.ConfirmHotkey != "" {
+		t.Fatalf("ConfirmHotkey defecto=%q want vacío", cfg.ConfirmHotkey)
 	}
 	if !cfg.AutoHCDClarify {
-		t.Fatal("AutoHCDClarify debe estar activo por defecto")
+		t.Fatal("AutoHCDClarify (popup dinámico /socratica, /plan y HCD) debe estar activo por defecto")
 	}
 
 	path := filepath.Join(t.TempDir(), "config.json")

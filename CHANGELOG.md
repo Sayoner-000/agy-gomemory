@@ -4,6 +4,24 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.1.0] - 2026-12-09
+
+Soporte nativo de PTY en macOS para ocultar el correo automáticamente en consola, popup de aclaración dinámico al invocar `/socratica` y `/plan` sin interceptar `Ctrl+O`, 4 Nerd Fonts embebidas en el binario instalador y marca simplificada `mem`.
+
+### Added
+- **Soporte PTY nativo en macOS (`darwin`)** (`internal/privacy/pty_darwin.go`, `internal/privacy/pty_unix.go`): abre `/dev/ptmx` mediante `TIOCPTYGRANT`, `TIOCPTYUNLK` y `TIOCPTYGNAME` sin CGO, habilitando el enmascaramiento automático de correo en cabecera tanto en macOS como en Linux.
+- **Popup dinámico en `PreInvocation` para `/socratica` y `/plan`** (`internal/flow/hcd_clarify.go`): al detectar `/socratica`, `/socratic-q`, `/plan` o `/grill-me` (además de HCD `stage == "clarify"`), emite `injectSteps` guiando al agente a abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración. Funciona en macOS, Linux y Windows.
+- **4 Nerd Fonts embebidas en el binario** (`internal/fonts`, `//go:embed`): `FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont` comprimidas con `gzip`, instaladas automáticamente y offline en `install` (`--fonts` / `--no-fonts`) o bajo demanda con `agy-gomemory fonts`, con rollback limpio en `uninstall` y diagnóstico en `doctor`.
+
+### Changed
+- **Sin interceptación de `Ctrl+O`**: `agy-gomemory run` reenvía toda la entrada de teclado de forma transparente a `agy` y `ConfirmBox` queda desactivado por defecto en `config.json`.
+- **Wrapper de shell multi-perfil**: `install` actualiza el perfil principal (`~/.zshrc` o `~/.bashrc`) y también el secundario si existe en `HOME`; `uninstall` limpia todos los perfiles gestionados.
+- **Marca de barra simplificada**: el chip inicial pasa de `⟦mem⟧` a `mem` por defecto (con migración automática en `config.Normalize()`).
+
+### Fixed
+- **Bloqueo de tecla `Esc` en `ConfirmBox`** (`internal/tui/confirm.go`, `internal/tui/poll_unix.go`): `readKeyFrom` usa `unix.Poll` de 30 ms para distinguir `Esc` solo de secuencias ANSI de flechas sin bloquear en TTY raw.
+- Compatibilidad de `go.mod` ajustada a `go 1.27.4` para compilación directa con Homebrew en macOS.
+
 ## [v2.0.0] - 2026-12-09
 
 Reescritura completa a un binario único en Go 1.27 sin dependencias de Node.js, con instalador interactivo, privacidad de terminal mediante PTY y cuadro de confirmación integrado con HCD y Socrática.

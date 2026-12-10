@@ -5,7 +5,7 @@
 ## Vista general en terminal
 
 ```text
- ⟦mem⟧  ━━────────── 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k · caché 94% │ ~$0.123       Gemini 4 Neon (Medium) (main*)
+ mem  ━━────────── 18% (188.7k/1.05M) │ ↑184.2k ↓12.4k · caché 94% │ ~$0.123       Gemini 4 Neon (Medium) (main*)
 ─────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────
  ◆ HCD-098  fix · implement  ━━━━──────  2/5 · 40 %                  │  ▶ Gemini      5h  ━━━━━━─┃ 80.4% · 4h 25m
 ● Repetir las pruebas  go test -race ./...  2.3s                     │                sem ━━━━━━━┃ 95.2% · 6d 23h
@@ -34,10 +34,11 @@ agy-gomemory/
 │   └── main.go               # Punto de entrada CLI: install, run, config, preview, status, doctor, statusline, hook, uninstall
 ├── internal/
 │   ├── config/               # Config persistida en config.json, defaults, normalización y variables AGY_GOMEMORY_*
-│   ├── flow/                 # Seguimiento del turno, loopBreaker y salida PreInvocation para aclaraciones HCD
+│   ├── flow/                 # Seguimiento del turno, loopBreaker y popup dinámico PreInvocation (/socratica, /plan, HCD)
+│   ├── fonts/                # 4 Nerd Fonts embebidas (FiraCode, JetBrainsMono, MesloLGS, Symbols) e instalador multiplataforma
 │   ├── install/              # Instalación atómica, backup, state.json, hooks.json, mcp_config.json y bloque de shell
 │   ├── mcp/                  # Descubrimiento real de MCPs configurados y detección de directorios huérfanos
-│   ├── privacy/              # Wrapper PTY en Linux (/dev/ptmx), StreamFilter ANSI-safe y overlay Ctrl+O
+│   ├── privacy/              # Wrapper PTY en macOS y Linux (/dev/ptmx) y StreamFilter ANSI-safe
 │   ├── render/               # Composición de barra principal, panel de cuota, MCPs, flujo y badge HCD
 │   ├── theme/                # 9 paletas WCAG, 4 estilos visuales y overrides custom (#RRGGBB)
 │   ├── tui/                  # ConfirmBox reutilizable estilo OpenCode (5 acciones compactas con wrap <= 80 cols)

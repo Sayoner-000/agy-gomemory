@@ -40,7 +40,7 @@ func Styles() []StyleInfo {
 	return []StyleInfo{
 		{Name: StyleSurface, Label: "surface", Description: "chips 24-bit sin Nerd Font (defecto)"},
 		{Name: StyleCapsule, Label: "capsule", Description: "cápsulas finas con acento estilo Claude"},
-		{Name: StylePowerline, Label: "powerline", Description: "chips redondeados con Nerd Font ( )"},
+		{Name: StylePowerline, Label: "powerline", Description: "chips redondeados   (requiere Nerd Font activa en tu terminal)"},
 		{Name: StyleClean, Label: "clean", Description: "texto coloreado sin fondos (minimal / NO_COLOR)"},
 	}
 }

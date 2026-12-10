@@ -139,7 +139,7 @@ func (u *ttyUI) printBanner(rep mcp.DiagnosticReport) {
 	p := u.p()
 	fmt.Fprintln(u.out)
 	fmt.Fprintf(u.out, "  %s  %s %s\n",
-		p.Chip("accent", "abismo", "⟦mem⟧", true),
+		p.Chip("accent", "abismo", "mem", true),
 		p.Paint("text", "agy-gomemory", true),
 		p.Paint("muted", "v"+config.Version, false),
 	)
@@ -548,9 +548,9 @@ func Run(ctx context.Context, baseCfg config.Config, in *os.File, out *os.File, 
 		{Value: "cost", Label: "coste sesión", Description: "coste estimado en USD"},
 		{Value: "loop", Label: "loop breaker", Description: "alerta visual si una tool falla 3× seguidas"},
 		{Value: "stack", Label: "stack_with_default", Description: "mantener también la barra nativa de agy"},
-		{Value: "hide_email", Label: "ocultar correo", Description: "oculta el correo del encabezado de agy CLI vía wrapper PTY"},
-		{Value: "confirm_box", Label: "cuadro confirm.", Description: "cuadro estilo OpenCode vía Ctrl+O (Aplicar/Saltar/Cancelar/Socrática/HCD)"},
-		{Value: "auto_hcd_clarify", Label: "auto HCD clarify", Description: "aviso PreInvocation cuando hay aclaraciones HCD abiertas"},
+		{Value: "hide_email", Label: "ocultar correo", Description: "oculta el correo del encabezado de agy CLI vía wrapper PTY (macOS/Linux)"},
+		{Value: "auto_hcd_clarify", Label: "popup dinámico", Description: "abre ask_question automáticamente al invocar /socratica, /plan o HCD clarify"},
+		{Value: "fonts", Label: "Nerd Fonts", Description: "instala FiraCode, JetBrainsMono, MesloLGS y Symbols embebidas"},
 	}
 	widgetSel, err := ui.MultiSelect("Widgets activos", widgetOpts, map[string]bool{
 		"panel":            cfg.Panel,
@@ -562,8 +562,8 @@ func Run(ctx context.Context, baseCfg config.Config, in *os.File, out *os.File, 
 		"loop":             cfg.LoopBreaker,
 		"stack":            cfg.StackWithDefault,
 		"hide_email":       cfg.HideEmail,
-		"confirm_box":      cfg.ConfirmBox,
 		"auto_hcd_clarify": cfg.AutoHCDClarify,
+		"fonts":            true,
 	})
 	if err != nil {
 		return Result{}, err
@@ -577,7 +577,7 @@ func Run(ctx context.Context, baseCfg config.Config, in *os.File, out *os.File, 
 	cfg.LoopBreaker = widgetSel["loop"]
 	cfg.StackWithDefault = widgetSel["stack"]
 	cfg.HideEmail = widgetSel["hide_email"]
-	cfg.ConfirmBox = widgetSel["confirm_box"]
+	cfg.ConfirmBox = false
 	cfg.AutoHCDClarify = widgetSel["auto_hcd_clarify"]
 
 	// 6. MCPs a registrar en mcp_config.json
@@ -609,6 +609,7 @@ func Run(ctx context.Context, baseCfg config.Config, in *os.File, out *os.File, 
 		ApplyHooks:    cfg.Flow,
 		ApplyMCPs:     len(setupMCPs) > 0,
 		ApplyShell:    needShell,
+		ApplyFonts:    widgetSel["fonts"],
 	}
 
 	// 7. Ventanas de confirmación estilo OpenCode por cada archivo/decisión

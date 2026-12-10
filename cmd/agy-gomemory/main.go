@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sayoner-000/agy-gomemory/internal/config"
 	"github.com/Sayoner-000/agy-gomemory/internal/flow"
+	"github.com/Sayoner-000/agy-gomemory/internal/fonts"
 	"github.com/Sayoner-000/agy-gomemory/internal/install"
 	"github.com/Sayoner-000/agy-gomemory/internal/mcp"
 	"github.com/Sayoner-000/agy-gomemory/internal/privacy"
@@ -47,16 +48,16 @@ Comandos
                  --hide-email | --no-hide-email  oculta el correo del encabezado de agy CLI (defecto: activo)
                  --hide-email-mask <txt> reemplazo para el correo (defecto: espacios)
                  --hide-emails <lista>   oculta solo estos correos (separados por comas)
-                 --confirm-box | --no-confirm-box cuadro de confirmación estilo OpenCode vía Ctrl+O (defecto: activo)
-                 --confirm-hotkey <ctrl+x> atajo PTY para ConfirmBox (defecto: ctrl+o)
-                 --auto-hcd-clarify | --no-auto-hcd-clarify aviso PreInvocation si hay aclaración HCD abierta
+                 --auto-hcd-clarify | --no-auto-hcd-clarify popup dinámico (ask_question) al invocar /socratica, /plan o HCD clarify
+                 --fonts | --no-fonts    instala las 4 Nerd Fonts embebidas (FiraCode, JetBrainsMono, MesloLGS, Symbols)
                  --dry-run               muestra qué cambiaría sin escribir
   uninstall    Deshace solo lo instalado por agy-gomemory
                  --full                  restaura settings.json íntegro desde la copia
                  --force                 restaura aunque se hayan editado las claves
   status       Muestra el estado de instalación y perfil activo
-  doctor       Verifica mem, codegraph, mcp_config.json, contraste WCAG y huérfanos
+  doctor       Verifica mem, codegraph, mcp_config.json, contraste WCAG, Nerd Fonts y huérfanos
                  --clean-stale           elimina directorios MCP huérfanos detectados
+  fonts        Instala las 4 Nerd Fonts embebidas en el directorio de fuentes del usuario
   config       Personaliza paleta, estilo, preset o colores custom (#RRGGBB)
                  --show                  imprime config.json actual
                  --set-color <rol=#hex>  sobrescribe un token de color (repetible)
@@ -307,13 +308,16 @@ func runHook(ctx context.Context) {
 
 	var hookOut *flow.HookOutput
 	if ev.HookEventName == "PreInvocation" && next != nil && cfg.AutoHCDClarify {
-		cwd := ev.Cwd
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		st := flow.QueryHCDClarify(ctx, cwd, cfg.MemPath)
 		var newKey string
-		hookOut, newKey = flow.BuildPreInvocationClarify(st, next.LastClarifyKey)
+		hookOut, newKey = flow.BuildPreInvocationDynamicPopup(ev.LastUserInput, ev.InvocationNum, next.LastClarifyKey)
+		if hookOut == nil {
+			cwd := ev.Cwd
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			st := flow.QueryHCDClarify(ctx, cwd, cfg.MemPath)
+			hookOut, newKey = flow.BuildPreInvocationClarify(st, next.LastClarifyKey)
+		}
 		if newKey != next.LastClarifyKey {
 			next.LastClarifyKey = newKey
 		}
@@ -364,6 +368,11 @@ func runInstall(ctx context.Context, pa parsedArgs) error {
 			opts.ApplyMCPs = false
 			opts.SetupMCPs = nil
 		}
+		if pa.bools["no-fonts"] {
+			opts.ApplyFonts = false
+		} else if pa.bools["fonts"] {
+			opts.ApplyFonts = true
+		}
 	}
 
 	return install.Install(ctx, opts, os.Getenv, os.Stdout)
@@ -401,6 +410,12 @@ func runDoctor(ctx context.Context, pa parsedArgs) error {
 		}
 	}
 
+	if foundFonts := fonts.DetectInstalled(os.Getenv); len(foundFonts) > 0 {
+		check(true, "Nerd Fonts", fmt.Sprintf("%d detectadas (ej. %s); actívala en tu terminal para style=powerline", len(foundFonts), foundFonts[0]))
+	} else {
+		check(false, "Nerd Fonts", "no detectadas (ejecuta `agy-gomemory fonts` para instalar las 4 embebidas o usa `--style surface`)")
+	}
+
 	if len(rep.StaleDirs) > 0 {
 		check(false, "huérfanos mcp/", fmt.Sprintf("%d detectados (ignorados por statusline)", len(rep.StaleDirs)))
 		for _, d := range rep.StaleDirs {
@@ -428,6 +443,25 @@ func fallback(s, def string) string {
 		return def
 	}
 	return s
+}
+
+func runFonts(ctx context.Context) error {
+	res, err := fonts.InstallBundled(ctx, os.Getenv)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "Nerd Fonts embebidas → %s\n", res.Dir)
+	for _, f := range res.Installed {
+		fmt.Fprintf(os.Stdout, "  ✓ instalada    %s\n", f)
+	}
+	for _, f := range res.AlreadyPresent {
+		fmt.Fprintf(os.Stdout, "  · ya presente  %s\n", f)
+	}
+	if res.CacheRefreshed {
+		fmt.Fprintln(os.Stdout, "  ✓ caché de fuentes actualizada (fc-cache)")
+	}
+	fmt.Fprintln(os.Stdout, "\nActiva FiraCode Nerd Font, JetBrainsMono Nerd Font o MesloLGS Nerd Font en tu terminal para disfrutar de --style powerline.")
+	return nil
 }
 
 func runConfig(ctx context.Context, pa parsedArgs) error {
@@ -648,6 +682,8 @@ func main() {
 		install.PrintStatus(ctx, os.Getenv, os.Stdout)
 	case "doctor":
 		err = runDoctor(ctx, pa)
+	case "fonts":
+		err = runFonts(ctx)
 	case "config":
 		err = runConfig(ctx, pa)
 	case "preview":

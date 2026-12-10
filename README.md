@@ -1,15 +1,16 @@
 # agy-gomemory
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.0.0)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 
-Binario único precompilado en Go para **Antigravity CLI (`agy`)** — sin dependencias de Node.js ni de Go en ejecución. Incluye barra de estado adaptativa, hooks de seguimiento del turno, ocultación de correo electrónico en PTY y un cuadro de confirmación rápido conectado a HCD y Socrática.
+Binario único precompilado en Go para **Antigravity CLI (`agy`)** — sin dependencias de Node.js ni de Go en ejecución. Incluye barra de estado adaptativa, hooks de seguimiento del turno, ocultación automática de correo electrónico en PTY (macOS y Linux), popup dinámico de aclaración en `/socratica`, `/plan` y HCD, y 4 Nerd Fonts embebidas.
 
 ## Qué incluye
 
 - **Barra de estado adaptativa** (`statusline`): uso de contexto, tokens, acierto de caché, coste estimado, cuota 5h/semanal con indicador de ritmo, rama de Git, servidores MCP conectados y estado de la unidad HCD activa (con aviso `⚠ aclarar` cuando hay preguntas abiertas).
-- **Flujo del turno y loop breaker** (`hook`): registra llamadas a herramientas en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`), alerta si una herramienta falla 3 veces seguidas y notifica por `PreInvocation` cuando una unidad HCD tiene aclaraciones pendientes.
-- **Privacidad y confirmación rápida en PTY** (`run`): ejecuta `agy` dentro de un pseudoterminal en Linux para ocultar el correo del encabezado sin alterar el alineado ANSI y abrir con `Ctrl+O` un cuadro de confirmación con cinco acciones (`Aplicar`, `Saltar`, `Cancelar`, `Socrática`, `HCD`).
+- **Popup dinámico y flujo del turno** (`hook`): registra llamadas a herramientas en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`), alerta si una herramienta falla 3 veces seguidas y dispara el selector interactivo `ask_question` automáticamente al invocar `/socratica`, `/plan` o cuando hay aclaraciones HCD abiertas.
+- **Privacidad automática en PTY** (`run`): ejecuta `agy` dentro de un pseudoterminal en **macOS y Linux** para ocultar el correo del encabezado sin alterar el alineado ANSI ni interceptar atajos de teclado.
+- **4 Nerd Fonts embebidas** (`fonts`): incluye `FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont` dentro del binario instalador para usar el estilo `powerline` sin descargas extra.
 - **Instalador interactivo y reversible** (`install` / `uninstall`): detecta `agy`, `mem` y `codegraph`, ofrece vista previa en vivo de 9 paletas (verificadas ≥ 4.5:1 WCAG) y 4 estilos visuales, y guarda copia de seguridad para revertir exactamente lo que modificó.
 
 ## Instalación (binario precompilado)
@@ -30,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/insta
 
 ### Opción 2: descarga directa del binario
 
-Descarga el binario de tu plataforma desde [Releases v2.0.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.0.0):
+Descarga el binario de tu plataforma desde [Releases v2.1.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0):
 
 | Plataforma | Archivo |
 |---|---|

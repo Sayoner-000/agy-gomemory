@@ -2,8 +2,10 @@ package tui
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sayoner-000/agy-gomemory/internal/render"
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
@@ -100,5 +102,38 @@ func TestConfirmBoxNavigationAndPayloads(t *testing.T) {
 		if got := string(PayloadFor(a)); got != want {
 			t.Fatalf("PayloadFor(%q)=%q want %q", a, got, want)
 		}
+	}
+}
+
+func TestConfirmBoxStandaloneEscDoesNotBlock(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	defer r.Close()
+	defer w.Close()
+
+	// Escribimos un único byte ESC sin cerrar el extremo de escritura (simula TTY raw).
+	if _, err := w.Write([]byte{0x1b}); err != nil {
+		t.Fatalf("write esc: %v", err)
+	}
+
+	pal, _ := theme.Resolve("gomemory", nil)
+	p := render.NewPainter(pal, theme.StyleSurface, false)
+	var out bytes.Buffer
+
+	done := make(chan Action, 1)
+	go func() {
+		act, _ := RunConfirmBox(r, &out, "Confirmar", nil, DefaultChoices(), 80, p)
+		done <- act
+	}()
+
+	select {
+	case act := <-done:
+		if act != ActionDismiss {
+			t.Fatalf("Esc en pipe devolvió %q want %q", act, ActionDismiss)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("RunConfirmBox se quedó bloqueado esperando segundo byte tras Esc")
 	}
 }
