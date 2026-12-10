@@ -170,12 +170,18 @@ func readKeyFrom(r io.Reader) (string, error) {
 	case '1', '2', '3', '4', '5':
 		return string(b[0]), nil
 	case 0x1b:
+		if !hasPendingByte(r, 30) {
+			return "esc", nil
+		}
 		var seq [2]byte
 		n, _ := r.Read(seq[:1])
 		if n == 0 {
 			return "esc", nil
 		}
 		if seq[0] == '[' || seq[0] == 'O' {
+			if !hasPendingByte(r, 30) {
+				return "esc", nil
+			}
 			n2, _ := r.Read(seq[1:2])
 			if n2 == 1 {
 				switch seq[1] {

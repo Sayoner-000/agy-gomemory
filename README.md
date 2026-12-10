@@ -1,36 +1,38 @@
 # agy-gomemory
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.0.0)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Release](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml)
 
-Binario único precompilado en Go para **Antigravity CLI (`agy`)** — sin dependencias de Node.js ni de Go en ejecución. Incluye barra de estado adaptativa, hooks de seguimiento del turno, ocultación de correo electrónico en PTY y un cuadro de confirmación rápido conectado a HCD y Socrática.
+Binario único en Go para Antigravity CLI (`agy`), sin dependencias de Node.js ni de Go en ejecución. Añade barra de estado adaptativa, seguimiento de herramientas por hooks, ocultación del correo en el encabezado mediante PTY en macOS y Linux, popup de aclaración dinámico al invocar `/socratica`, `/plan` o HCD, y cuatro Nerd Fonts embebidas.
 
 ## Qué incluye
 
-- **Barra de estado adaptativa** (`statusline`): uso de contexto, tokens, acierto de caché, coste estimado, cuota 5h/semanal con indicador de ritmo, rama de Git, servidores MCP conectados y estado de la unidad HCD activa (con aviso `⚠ aclarar` cuando hay preguntas abiertas).
-- **Flujo del turno y loop breaker** (`hook`): registra llamadas a herramientas en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`), alerta si una herramienta falla 3 veces seguidas y notifica por `PreInvocation` cuando una unidad HCD tiene aclaraciones pendientes.
-- **Privacidad y confirmación rápida en PTY** (`run`): ejecuta `agy` dentro de un pseudoterminal en Linux para ocultar el correo del encabezado sin alterar el alineado ANSI y abrir con `Ctrl+O` un cuadro de confirmación con cinco acciones (`Aplicar`, `Saltar`, `Cancelar`, `Socrática`, `HCD`).
-- **Instalador interactivo y reversible** (`install` / `uninstall`): detecta `agy`, `mem` y `codegraph`, ofrece vista previa en vivo de 9 paletas (verificadas ≥ 4.5:1 WCAG) y 4 estilos visuales, y guarda copia de seguridad para revertir exactamente lo que modificó.
+- Barra de estado adaptativa (`statusline`) con uso de contexto, tokens, acierto de caché, coste estimado, cuota 5h y semanal con indicador de ritmo, rama de Git, servidores MCP conectados y estado de la unidad HCD activa (incluye aviso `⚠ aclarar` si hay preguntas abiertas).
+- Hooks del turno (`hook`) en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`) con detección de bucles cuando una herramienta falla 3 veces seguidas y disparo automático del selector `ask_question` al usar `/socratica`, `/plan` o cuando una unidad HCD está en `clarify`.
+- Wrapper PTY de privacidad (`run`) en macOS y Linux que oculta direcciones de correo en el encabezado de `agy` sin desalinear los bordes ANSI ni interceptar atajos de teclado.
+- Cuatro Nerd Fonts embebidas en el binario (`FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont`), instalables sin conexión durante `install` o con `agy-gomemory fonts`.
+- Instalador interactivo y reversible (`install` / `uninstall`) que detecta `agy`, `mem` y `codegraph`, muestra vista previa en vivo de 9 paletas (contraste ≥ 4.5:1 WCAG) y 4 estilos visuales, y guarda copia de seguridad para deshacer solo lo que modificó.
 
-## Instalación (binario precompilado)
+## Instalación
 
-### Opción 1: instalador en un comando (recomendado)
+### En un comando (recomendado)
 
-Descarga el binario correspondiente a tu sistema operativo desde [GitHub Releases](https://github.com/Sayoner-000/agy-gomemory/releases/latest), valida su integridad con `SHA256SUMS.txt` y lanza el asistente interactivo:
+Descarga el binario de tu plataforma desde [GitHub Releases](https://github.com/Sayoner-000/agy-gomemory/releases/latest), comprueba su firma en `SHA256SUMS.txt` y abre el asistente interactivo:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash
 ```
 
-Para entornos no interactivos o CI:
+Para instalación sin prompts (por ejemplo en scripts o CI):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/install.sh | bash -s -- --yes --palette gomemory --style surface --preset cockpit
 ```
 
-### Opción 2: descarga directa del binario
+### Descarga directa del binario
 
-Descarga el binario de tu plataforma desde [Releases v2.0.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.0.0):
+Descarga el archivo correspondiente desde [Releases v2.1.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0):
 
 | Plataforma | Archivo |
 |---|---|
@@ -41,54 +43,56 @@ Descarga el binario de tu plataforma desde [Releases v2.0.0](https://github.com/
 | Windows x86_64 | `agy-gomemory-windows-amd64.exe` |
 
 ```bash
-chmod +x agy-gomemory-linux-amd64
-./agy-gomemory-linux-amd64 install
+chmod +x agy-gomemory-darwin-arm64
+./agy-gomemory-darwin-arm64 install
 ```
 
-El instalador copia el binario a `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`, pide confirmación antes de escribir `settings.json`, `hooks.json`, `mcp_config.json` y el bloque gestionado en `~/.bashrc` o `~/.zshrc`. Tras instalar, recarga tu perfil (`source ~/.bashrc` o `source ~/.zshrc`) y reinicia `agy`.
+El instalador copia el binario a `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`, instala las Nerd Fonts embebidas y pide confirmación antes de modificar `settings.json`, `hooks.json`, `mcp_config.json` y el perfil de shell (`~/.zshrc` y `~/.bashrc` si existe). Después de instalar, recarga tu perfil (`source ~/.zshrc` o `source ~/.bashrc`) y reinicia `agy`.
 
 ## Personalización
 
-- **Paletas integradas**: `gomemory` (defecto), `claude`, `tokyo`, `nord`, `catppuccin`, `rosepine`, `dracula`, `obsidian`, `emerald`.
-- **Estilos**: `surface` (chips 24-bit sin Nerd Font), `capsule`, `powerline` (Nerd Font ` `), `clean` (sin fondos / `NO_COLOR`).
-- **Presets**: `cockpit` (equilibrado), `focus` (compacto), `studio` (detallado).
+Hay 9 paletas integradas (`gomemory`, `claude`, `tokyo`, `nord`, `catppuccin`, `rosepine`, `dracula`, `obsidian`, `emerald`), 4 estilos (`surface`, `capsule`, `powerline`, `clean`) y 3 presets de densidad (`cockpit`, `focus`, `studio`).
 
-Una vez instalado, invoca el binario en `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory` (o `agy-gomemory` si lo enlazas en tu `PATH`):
+Una vez instalado, puedes ajustar la configuración con el binario en `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`:
 
 ```bash
 BIN="$HOME/.gemini/antigravity-cli/agy-gomemory/agy-gomemory"
 
 # Cambiar paleta, estilo o un color puntual
-"$BIN" config --palette claude --style capsule --set-color accent=#22e3f7
+"$BIN" config --palette claude --style powerline --set-color accent=#22e3f7
 
 # Ver todas las paletas en tu terminal
 "$BIN" preview --all-palettes
 
-# Ajustar privacidad y cuadro de confirmación
-"$BIN" config --hide-email-mask "[privado]" --confirm-hotkey ctrl+g
+# Ajustar máscara de correo o marca inicial
+"$BIN" config --hide-email-mask "[privado]" --brand mem
+
+# Instalar o comprobar las 4 Nerd Fonts embebidas
+"$BIN" fonts
 ```
 
 ## Comandos
 
 | Comando | Descripción |
 |---|---|
-| `install` | Instala el binario, abre el asistente interactivo (o aplica flags con `-y`) y configura `settings.json`, `hooks.json`, `mcp_config.json` y el wrapper de shell. |
-| `run` | Ejecuta `agy` dentro del wrapper PTY con ocultación de correo y atajo `Ctrl+O` para el cuadro de confirmación. Reenvía cualquier flag a `agy`. |
-| `config` | Reabre el asistente o actualiza `config.json` mediante flags (`--show`, `--palette`, `--style`, `--preset`, `--set-color`, `--hide-email`, `--confirm-box`, `--auto-hcd-clarify`). |
+| `install` | Instala el binario y las Nerd Fonts embebidas, abre el asistente (o aplica flags con `-y`) y configura `settings.json`, `hooks.json`, `mcp_config.json` y el wrapper de shell. |
+| `run` | Ejecuta `agy` en un PTY (macOS y Linux) ocultando correos en el encabezado y reenviando cualquier flag a `agy`. |
+| `fonts` | Extrae e instala las 4 Nerd Fonts embebidas en el directorio de fuentes del usuario. |
+| `config` | Reabre el asistente o actualiza `config.json` mediante flags (`--show`, `--palette`, `--style`, `--preset`, `--brand`, `--set-color`, `--hide-email`, `--auto-hcd-clarify`). |
 | `preview` | Renderiza la barra con datos de ejemplo (`--palette`, `--style`, `--preset`, `--layout`, `--width`, `--all-palettes`). |
-| `status` | Muestra el estado del binario, hooks, wrapper PTY y perfil activo. |
-| `doctor` | Comprueba `mem`, `codegraph`, `mcp_config.json`, contraste WCAG y directorios MCP huérfanos (`--clean-stale`). |
-| `uninstall` | Revierte lo modificado en `settings.json`, `hooks.json`, `mcp_config.json` y el perfil de shell (`--full`, `--force`). |
+| `status` | Muestra el estado del binario, hooks, wrapper PTY, fuentes y perfil activo. |
+| `doctor` | Comprueba `mem`, `codegraph`, `mcp_config.json`, contraste WCAG, Nerd Fonts y directorios MCP huérfanos (`--clean-stale`). |
+| `uninstall` | Revierte lo modificado en `settings.json`, `hooks.json`, `mcp_config.json`, perfiles de shell y fuentes instaladas por `agy-gomemory` (`--full`, `--force`). |
 
 ## Documentación
 
 - [docs/README.md](docs/README.md): arquitectura interna en Go, flags completos, variables de entorno y pruebas.
-- [DESIGN.md](DESIGN.md): tokens de color, contrastes WCAG, glifos de estado y reglas del cuadro de confirmación.
+- [DESIGN.md](DESIGN.md): tokens de color, contrastes WCAG y glifos de estado.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 
 ## Compilar desde el código fuente
 
-Solo necesario para desarrollo (requiere Go 1.27+ o `GOTOOLCHAIN=auto`):
+Solo hace falta para desarrollo (requiere Go 1.27+ o `GOTOOLCHAIN=auto`):
 
 ```bash
 make vet

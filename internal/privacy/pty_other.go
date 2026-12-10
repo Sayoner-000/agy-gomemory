@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package privacy
 
@@ -29,5 +29,5 @@ type Options struct {
 
 // Run devuelve error en sistemas aún no soportados por el wrapper PTY.
 func Run(_ context.Context, _ Options) (int, error) {
-	return 1, fmt.Errorf("el wrapper PTY (agy-gomemory run) actualmente solo está soportado en Linux")
+	return 1, fmt.Errorf("el wrapper PTY (agy-gomemory run) actualmente solo está soportado en Linux y macOS")
 }

@@ -9,10 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/Sayoner-000/agy-gomemory/internal/config"
+	"github.com/Sayoner-000/agy-gomemory/internal/fonts"
 	"github.com/Sayoner-000/agy-gomemory/internal/mcp"
 )
 
@@ -35,6 +37,7 @@ type Options struct {
 	ApplyHooks    bool
 	ApplyMCPs     bool
 	ApplyShell    bool
+	ApplyFonts    bool
 	DryRun        bool
 	SourceBinary  string
 }
@@ -48,6 +51,7 @@ func DefaultOptions(cfg config.Config) Options {
 		ApplyHooks:    true,
 		ApplyMCPs:     true,
 		ApplyShell:    true,
+		ApplyFonts:    true,
 	}
 }
 
@@ -76,9 +80,16 @@ type MCPState struct {
 	Added []string `json:"added"`
 }
 
-// ShellState registra el bloque de función agy() gestionado en el perfil de shell.
+// ShellState registra el bloque de función agy() gestionado en los perfiles de shell.
 type ShellState struct {
-	Path string `json:"path"`
+	Path       string   `json:"path"`
+	ExtraPaths []string `json:"extra_paths,omitempty"`
+}
+
+// FontsState registra las fuentes Nerd Font instaladas por agy-gomemory.
+type FontsState struct {
+	Dir       string   `json:"dir"`
+	Installed []string `json:"installed,omitempty"`
 }
 
 // State se persiste en state.json para permitir status y rollback exacto.
@@ -92,6 +103,7 @@ type State struct {
 	Hooks        *HooksState          `json:"hooks,omitempty"`
 	MCP          *MCPState            `json:"mcp,omitempty"`
 	Shell        *ShellState          `json:"shell,omitempty"`
+	Fonts        *FontsState          `json:"fonts,omitempty"`
 }
 
 func quoteArg(s string) string {
@@ -451,6 +463,11 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 	if shellRC != "" {
 		fmt.Fprintf(out, "shell:    %s (wrapper PTY=%v · hide_email=%v · confirm_box=%v)\n", shellRC, opts.ApplyShell && needShell, cfg.HideEmail, cfg.ConfirmBox)
 	}
+	if opts.ApplyFonts {
+		if fontDir := fonts.UserFontDir(runtime.GOOS, getenv); fontDir != "" {
+			fmt.Fprintf(out, "fuentes:  %s (Nerd Fonts embebidas: FiraCode, JetBrainsMono, MesloLGS, Symbols)\n", fontDir)
+		}
+	}
 	fmt.Fprintf(out, "perfil:   paleta=%s · estilo=%s · preset=%s · layout=%s\n", cfg.Palette, cfg.Style, cfg.Preset, cfg.Layout)
 
 	if opts.DryRun {
@@ -557,12 +574,62 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 			if err := upsertShellBlock(shellRC, p.Binary); err != nil {
 				return err
 			}
-			shellState = &ShellState{Path: shellRC}
+			var extraRCs []string
+			if strings.TrimSpace(getenv("AGY_GOMEMORY_SHELL_RC")) == "" {
+				if home := strings.TrimSpace(getenv("HOME")); home != "" {
+					for _, cand := range []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bashrc")} {
+						if cand == shellRC {
+							continue
+						}
+						if _, err := os.Stat(cand); err == nil {
+							if err := upsertShellBlock(cand, p.Binary); err == nil {
+								extraRCs = append(extraRCs, cand)
+							}
+						}
+					}
+				}
+			}
+			shellState = &ShellState{Path: shellRC, ExtraPaths: extraRCs}
 		} else if !needShell && shellState != nil {
-			if removed, err := removeShellBlock(shellState.Path); err == nil && removed {
-				fmt.Fprintf(out, "✓ %s: bloque agy-gomemory retirado\n", shellState.Path)
+			for _, rc := range append([]string{shellState.Path}, shellState.ExtraPaths...) {
+				if removed, err := removeShellBlock(rc); err == nil && removed {
+					fmt.Fprintf(out, "✓ %s: bloque agy-gomemory retirado\n", rc)
+				}
 			}
 			shellState = nil
+		}
+	}
+
+	var fontsState *FontsState
+	if state != nil {
+		fontsState = state.Fonts
+	}
+	var fontRes fonts.InstallResult
+	if opts.ApplyFonts {
+		if fontDir := fonts.UserFontDir(runtime.GOOS, getenv); fontDir != "" {
+			var fErr error
+			fontRes, fErr = fonts.InstallBundled(context.Background(), getenv)
+			if fErr != nil {
+				fmt.Fprintf(out, "· fuentes: aviso al instalar Nerd Fonts (%v)\n", fErr)
+			} else {
+				seen := map[string]bool{}
+				var all []string
+				if fontsState != nil && fontsState.Dir == fontRes.Dir {
+					for _, name := range fontsState.Installed {
+						if !seen[name] {
+							seen[name] = true
+							all = append(all, name)
+						}
+					}
+				}
+				for _, name := range fontRes.Installed {
+					if !seen[name] {
+						seen[name] = true
+						all = append(all, name)
+					}
+				}
+				fontsState = &FontsState{Dir: fontRes.Dir, Installed: all}
+			}
 		}
 	}
 
@@ -591,6 +658,7 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 		Hooks:        hooksState,
 		MCP:          mcpState,
 		Shell:        shellState,
+		Fonts:        fontsState,
 	}); err != nil {
 		return err
 	}
@@ -603,8 +671,12 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 		fmt.Fprintln(out, "  · codegraph no está en el PATH (instálalo para activar el grafo de código).")
 	}
 	if shellState != nil {
-		fmt.Fprintf(out, "  · Wrapper PTY configurado en %s (hide_email=%v · confirm_box=%v [%s]; ejecuta `source %s` o abre otra terminal).\n",
-			shellState.Path, cfg.HideEmail, cfg.ConfirmBox, cfg.ConfirmHotkey, shellState.Path)
+		fmt.Fprintf(out, "  · Wrapper PTY configurado en %s (hide_email=%v · popup_dinamico=%v [/socratica, /plan, HCD]; ejecuta `source %s` o abre otra terminal).\n",
+			shellState.Path, cfg.HideEmail, cfg.AutoHCDClarify, shellState.Path)
+	}
+	if fontRes.Dir != "" {
+		fmt.Fprintf(out, "  · Nerd Fonts en %s (%d instaladas, %d ya presentes: FiraCode, JetBrainsMono, MesloLGS, Symbols).\n",
+			fontRes.Dir, len(fontRes.Installed), len(fontRes.AlreadyPresent))
 	}
 	fmt.Fprintln(out, "  Reinicia agy para verlo. Para deshacerlo: agy-gomemory uninstall")
 	return nil
@@ -727,10 +799,17 @@ func Uninstall(_ context.Context, opts UninstallOptions, getenv func(string) str
 	restoreHooks(state.Hooks, opts.Force, out)
 	restoreMCPs(state.MCP, out)
 	if state.Shell != nil {
-		if removed, err := removeShellBlock(state.Shell.Path); err != nil {
-			fmt.Fprintf(out, "· %s: %v\n", state.Shell.Path, err)
-		} else if removed {
-			fmt.Fprintf(out, "✓ %s: bloque agy-gomemory hide-email retirado\n", state.Shell.Path)
+		for _, rc := range append([]string{state.Shell.Path}, state.Shell.ExtraPaths...) {
+			if removed, err := removeShellBlock(rc); err != nil {
+				fmt.Fprintf(out, "· %s: %v\n", rc, err)
+			} else if removed {
+				fmt.Fprintf(out, "✓ %s: bloque agy-gomemory hide-email retirado\n", rc)
+			}
+		}
+	}
+	if state.Fonts != nil && len(state.Fonts.Installed) > 0 {
+		if removed := fonts.Uninstall(context.Background(), state.Fonts.Dir, state.Fonts.Installed); len(removed) > 0 {
+			fmt.Fprintf(out, "✓ fuentes: retiradas %d Nerd Fonts instaladas por agy-gomemory\n", len(removed))
 		}
 	}
 
@@ -782,11 +861,16 @@ func PrintStatus(_ context.Context, getenv func(string) string, out io.Writer) {
 		if shellBlockPresent(state.Shell.Path) {
 			mark = "✓"
 		}
-		fmt.Fprintf(out, "pty:      %s wrapper (%s) · hide_email=%v · confirm_box=%v (%s) · auto_hcd_clarify=%v\n",
-			mark, state.Shell.Path, cfg.HideEmail, cfg.ConfirmBox, cfg.ConfirmHotkey, cfg.AutoHCDClarify)
+		fmt.Fprintf(out, "pty:      %s wrapper (%s) · hide_email=%v · popup_dinamico=%v (/socratica, /plan, HCD)\n",
+			mark, state.Shell.Path, cfg.HideEmail, cfg.AutoHCDClarify)
 	} else {
-		fmt.Fprintf(out, "pty:      sin wrapper · hide_email=%v · confirm_box=%v · auto_hcd_clarify=%v\n",
-			cfg.HideEmail, cfg.ConfirmBox, cfg.AutoHCDClarify)
+		fmt.Fprintf(out, "pty:      sin wrapper · hide_email=%v · popup_dinamico=%v (/socratica, /plan, HCD)\n",
+			cfg.HideEmail, cfg.AutoHCDClarify)
 	}
 	fmt.Fprintf(out, "tema:     paleta=%s · estilo=%s · preset=%s · layout=%s\n", cfg.Palette, cfg.Style, cfg.Preset, cfg.Layout)
+	if installedFonts := fonts.DetectInstalled(getenv); len(installedFonts) > 0 {
+		fmt.Fprintf(out, "fuentes:  ✓ %d Nerd Fonts detectadas (FiraCode/JetBrainsMono/MesloLGS/Symbols)\n", len(installedFonts))
+	} else {
+		fmt.Fprintln(out, "fuentes:  ○ sin Nerd Fonts (ejecuta `agy-gomemory fonts` para instalar las 4 embebidas)")
+	}
 }

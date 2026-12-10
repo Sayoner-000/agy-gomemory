@@ -4,6 +4,24 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.1.0] - 2026-12-09
+
+Soporte nativo de PTY en macOS para ocultar el correo en el encabezado, popup dinámico de aclaración al invocar `/socratica` y `/plan` sin interceptar `Ctrl+O`, cuatro Nerd Fonts embebidas en el binario instalador y marca simplificada `mem`.
+
+### Added
+- Soporte PTY nativo en macOS (`darwin`) en `internal/privacy/pty_darwin.go` y `internal/privacy/pty_unix.go` usando `TIOCPTYGRANT`, `TIOCPTYUNLK` y `TIOCPTYGNAME` sin CGO, habilitando la ocultación automática de correo en macOS y Linux.
+- Popup dinámico en `PreInvocation` (`internal/flow/hcd_clarify.go`): al detectar `/socratica`, `/socratic-q`, `/plan` o `/grill-me` (además de HCD en etapa `clarify`), emite `injectSteps` para abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración. Funciona en macOS, Linux y Windows.
+- Cuatro Nerd Fonts embebidas en `internal/fonts` (`FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont`) comprimidas con `gzip`, con instalación offline e idempotente en `install` (`--fonts` / `--no-fonts`) y en el subcomando `agy-gomemory fonts`, rollback limpio en `uninstall` y verificación en `doctor`.
+
+### Changed
+- `agy-gomemory run` dejó de interceptar `Ctrl+O` y reenvía toda la entrada de teclado de forma transparente a `agy`; `confirm_box` pasa a `false` por defecto en `config.json`.
+- `install` actualiza el perfil de shell principal (`~/.zshrc` o `~/.bashrc`) y también el secundario si existe en `HOME`; `uninstall` limpia todos los perfiles gestionados.
+- El chip de marca de la barra pasa de `⟦mem⟧` a `mem` por defecto, con migración automática en `config.Normalize()`.
+
+### Fixed
+- `readKeyFrom` en `internal/tui/confirm.go` usa `unix.Poll` de 30 ms (`internal/tui/poll_unix.go`) para distinguir `Esc` solo de secuencias ANSI de flechas sin quedar bloqueado en un TTY raw.
+- Versión mínima de `go.mod` ajustada a `go 1.27.4` para compilar de forma directa con Go de Homebrew en macOS.
+
 ## [v2.0.0] - 2026-12-09
 
 Reescritura completa a un binario único en Go 1.27 sin dependencias de Node.js, con instalador interactivo, privacidad de terminal mediante PTY y cuadro de confirmación integrado con HCD y Socrática.

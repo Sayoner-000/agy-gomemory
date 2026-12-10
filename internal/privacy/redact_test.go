@@ -138,8 +138,8 @@ func TestStreamFilterAutoFlushesTyping(t *testing.T) {
 }
 
 func TestRunPTYRedactsEmail(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("solo Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("solo Linux y macOS")
 	}
 	tmpOut, err := os.CreateTemp(t.TempDir(), "pty-out-*")
 	if err != nil {
