@@ -29,6 +29,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          # Los tags con sufijo (v2.4.1-rc.1, v2.4.1-test.1) se publican como prerelease:
+          # nunca pasan a ser la release "Latest" que usan install.sh y agy-gomemory update.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/agy-gomemory-*
             dist/SHA256SUMS.txt
