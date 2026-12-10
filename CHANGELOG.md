@@ -4,6 +4,14 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.4.1] - 2026-12-09
+
+Versión de mantenimiento del proceso de publicación. El código del binario es el de v2.4.0; solo cambia el número de versión.
+
+### Changed
+- Los workflows de GitHub Actions usan `actions/checkout@v7`, `actions/setup-go@v7` y `softprops/action-gh-release@v3`, que corren en Node 24. GitHub está retirando Node 20 y el CI ya avisaba.
+- `release.yml` publica como prerelease los tags con sufijo (`v2.4.1-rc.1`, `v2.4.1-test.1`). GitHub no marca una prerelease como "Latest", así que `install.sh` y `agy-gomemory update` no las instalan.
+
 ## [v2.4.0] - 2026-12-09
 
 Las preguntas que hace el modelo con `ask_question` aparecen en una ventana centrada encima de `agy`, con el formato de pi-gomemory, y la opción elegida se marca en el prompt de `agy`. `Ctrl+O` vuelve a funcionar en terminales con el protocolo de teclado Kitty.

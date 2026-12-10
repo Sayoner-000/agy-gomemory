@@ -1,6 +1,6 @@
 # agy-gomemory
 
-[![Version](https://img.shields.io/badge/version-2.4.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.0)
+[![Version](https://img.shields.io/badge/version-2.4.1-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.1)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![CI](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/ci.yml)
 [![Release](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml)
@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/insta
 
 ### Descarga directa del binario
 
-Descarga el archivo correspondiente desde [Releases v2.4.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.0):
+Descarga el archivo correspondiente desde [Releases v2.4.1](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.1):
 
 | Plataforma | Archivo |
 |---|---|
