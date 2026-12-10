@@ -11,7 +11,7 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
 )
 
-const Version = "2.1.0"
+const Version = "2.2.0"
 
 // Preset controla la densidad inicial de widgets.
 type Preset string

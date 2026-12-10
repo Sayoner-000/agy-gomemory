@@ -4,7 +4,9 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v2.2.0] - 2026-12-09
+
+Auto-actualización con `agy-gomemory update` y enlace en `PATH`, fix del popup dinámico `PreInvocation` (`ephemeralMessage`), shim PTY automático sin `source ~/.zshrc` y sincronización en vivo de la barra HCD con `update_steps`.
 
 ### Added
 - Subcomando `agy-gomemory update` (`--check`, `--force`, `--version`, `--repo`) en `internal/update` con descarga HTTPS desde GitHub Releases, verificación estricta de `SHA256SUMS.txt`, reemplazo atómico del binario y re-aplicación automática de configuración preservando `config.json`.
@@ -13,6 +15,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y l
 
 ### Fixed
 - Hook `PreInvocation` (`internal/flow/hcd_clarify.go`): cambiado `InjectStep` de `systemMessage` a `ephemeralMessage` (contrato real que procesa `agy`), filtrado el popup dinámico de `/plan` y `/socratica` a `invocationNum == 0`, y añadido `workspacePaths` como respaldo de `cwd` en `flow.Event`.
+- Sincronización en vivo de la barra de progreso HCD (`internal/flow/flow.go`, `internal/render/render.go`, `internal/render/extras.go`): refleja el avance de `update_steps` durante `implement`, reduce la caché de extras a 3 s y la invalida al instante tras comandos `mem hcd`.
 - `install` actualiza `config.json` con `config.Version` vigente y `doctor` verifica `agy-gomemory` en `PATH` y el estado del shim de ocultado de correo.
 
 ## [v2.1.0] - 2026-12-09
