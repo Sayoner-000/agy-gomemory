@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -186,29 +187,104 @@ func ProxyInputWithOverlay(
 		_, _ = io.Copy(ptyIn, in)
 		return
 	}
-	triggerOverlay := func() {
+	ProxyInputDynamic(StdinChannel(in), nil, ptyIn, termOut, hotkey, AltScreen(),
+		func(r io.Reader, w io.Writer, _ *OverlayRequest) (Action, error) { return openOverlay(r, w) })
+}
+
+// OverlayScreen define cómo se presenta el overlay respecto a la interfaz de agy.
+type OverlayScreen struct {
+	// Enter y Exit se escriben al abrir y al cerrar el cuadro (p. ej. pantalla alterna).
+	Enter, Exit string
+	// AfterClose se invoca tras volcar la salida retenida (p. ej. forzar un repintado).
+	AfterClose func()
+	// ChainDelay es la espera entre responder una pregunta y abrir la siguiente,
+	// para que agy muestre su prompt nativo de la pregunta siguiente.
+	ChainDelay time.Duration
+}
+
+// AltScreen presenta el cuadro en pantalla alterna, separado de la interfaz de agy.
+func AltScreen() OverlayScreen {
+	return OverlayScreen{Enter: altScreenEnter, Exit: altScreenExit}
+}
+
+// InlineScreen dibuja el cuadro sobre la interfaz de agy; afterClose debe hacer que
+// agy repinte lo que el cuadro tapó.
+func InlineScreen(afterClose func()) OverlayScreen {
+	return OverlayScreen{AfterClose: afterClose, ChainDelay: defaultChainDelay}
+}
+
+const defaultChainDelay = 400 * time.Millisecond
+
+// OverlayOpener abre el ConfirmBox; req es nil cuando lo abre el atajo de teclado.
+type OverlayOpener func(in io.Reader, out io.Writer, req *OverlayRequest) (Action, error)
+
+// ProxyInputDynamic reenvía stdinCh -> ptyIn y abre el overlay tanto por atajo como
+// por cada petición recibida en triggers (disparador dinámico desde hooks).
+// Mientras el overlay está abierto, este lee las teclas del mismo stdinCh mediante
+// ChanReader, así que nunca hay dos lectores compitiendo por el terminal.
+// Termina cuando stdinCh se cierra.
+func ProxyInputDynamic(
+	stdinCh <-chan []byte,
+	triggers <-chan OverlayRequest,
+	ptyIn io.Writer,
+	termOut *PauseableWriter,
+	hotkey byte,
+	screen OverlayScreen,
+	openOverlay OverlayOpener,
+) {
+	openOne := func(req *OverlayRequest) (Action, bool) {
+		keys := NewChanReader(stdinCh)
 		termOut.Pause()
-		_, _ = io.WriteString(termOut.Raw(), altScreenEnter+kittyKbdPushBasic)
-		action, ovErr := openOverlay(in, termOut.Raw())
-		_, _ = io.WriteString(termOut.Raw(), kittyKbdPop+altScreenExit)
+		_, _ = io.WriteString(termOut.Raw(), screen.Enter+kittyKbdPushBasic)
+		action, ovErr := openOverlay(keys, termOut.Raw(), req)
+		_, _ = io.WriteString(termOut.Raw(), kittyKbdPop+screen.Exit)
 		_ = termOut.Resume()
-		if ovErr == nil {
-			if payload := PayloadFor(action); len(payload) > 0 {
-				_, _ = ptyIn.Write(payload)
+		if screen.AfterClose != nil {
+			screen.AfterClose()
+		}
+		if ovErr != nil {
+			return action, false
+		}
+		if payload := req.PayloadFor(action); len(payload) > 0 {
+			_, _ = ptyIn.Write(payload)
+		}
+		return action, true
+	}
+	triggerOverlay := func(req *OverlayRequest) {
+		action, ok := openOne(req)
+		if req == nil {
+			return
+		}
+		for i := range req.Followups {
+			if !ok || !action.ContinuesChain() {
+				return
 			}
+			if screen.ChainDelay > 0 {
+				time.Sleep(screen.ChainDelay)
+			}
+			action, ok = openOne(&req.Followups[i])
 		}
 	}
 
-	buf := make([]byte, 64)
 	for {
-		n, err := in.Read(buf)
-		if n > 0 {
-			chunk := buf[:n]
+		var chunk []byte
+		select {
+		case c, ok := <-stdinCh:
+			if !ok {
+				return
+			}
+			chunk = c
+		case req := <-triggers:
+			r := req
+			triggerOverlay(&r)
+			continue
+		}
+		{
 			i := 0
 			for i < len(chunk) {
 				b := chunk[i]
 				if b == hotkey {
-					triggerOverlay()
+					triggerOverlay(nil)
 					i++
 					continue
 				}
@@ -221,7 +297,7 @@ func ProxyInputWithOverlay(
 						match := matchCSIHotkey(chunk[i+2:end], chunk[end], hotkey)
 						switch match {
 						case hotkeyPress:
-							triggerOverlay()
+							triggerOverlay(nil)
 							i = end + 1
 							continue
 						case hotkeyRelease:
@@ -237,9 +313,6 @@ func ProxyInputWithOverlay(
 				_, _ = ptyIn.Write(chunk[i : i+1])
 				i++
 			}
-		}
-		if err != nil {
-			return
 		}
 	}
 }
