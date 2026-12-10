@@ -838,9 +838,10 @@ func RenderSessionMeta(data InputData, opts Options, width, labelW int) []string
 			}
 		} else {
 			role := "muted"
-			if mode == "plan" {
+			switch mode {
+			case "plan":
 				role = "lila"
-			} else if mode == "accept-edits" {
+			case "accept-edits":
 				role = "warning"
 			}
 			parts = append(parts, p.Paint(role, mode, mode == "plan"))

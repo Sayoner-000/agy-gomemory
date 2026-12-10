@@ -80,8 +80,8 @@ func TestConfirmBoxNavigationAndStandaloneEsc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	defer w.Close()
+	defer func() { _ = r.Close() }()
+	defer func() { _ = w.Close() }()
 	if _, err := w.Write([]byte{0x1b}); err != nil {
 		t.Fatal(err)
 	}

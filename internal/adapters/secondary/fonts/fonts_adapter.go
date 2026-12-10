@@ -93,7 +93,7 @@ func ReadTTF(asset string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("abrir gzip %s: %w", asset, err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	data, err := io.ReadAll(zr)
 	if err != nil {
 		return nil, fmt.Errorf("descomprimir %s: %w", asset, err)

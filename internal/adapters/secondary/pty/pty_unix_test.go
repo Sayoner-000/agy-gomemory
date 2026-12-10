@@ -32,7 +32,7 @@ func TestOpenPTYAndRunDeterministicEvenWhenHostWrappedB1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer inR.Close()
+	defer func() { _ = inR.Close() }()
 	_ = inW.Close()
 
 	var out bytes.Buffer
@@ -66,7 +66,7 @@ func TestRunPTYInjectsWrappedEnvAndRedactsSGRHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer inR.Close()
+	defer func() { _ = inR.Close() }()
 	_ = inW.Close()
 
 	var out bytes.Buffer

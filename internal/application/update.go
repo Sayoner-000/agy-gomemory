@@ -156,7 +156,7 @@ func (u *UpdateUseCase) Run(ctx context.Context, opts update.Options, out io.Wri
 	if err != nil {
 		return res, err
 	}
-	defer sumsBody.Close()
+	defer func() { _ = sumsBody.Close() }()
 
 	expectedSum, err := update.ParseChecksumForAsset(io.LimitReader(sumsBody, update.MaxChecksumBytes), asset)
 	if err != nil {

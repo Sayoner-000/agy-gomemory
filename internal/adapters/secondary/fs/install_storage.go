@@ -132,7 +132,7 @@ func (s *InstallStorage) CopyBinaryAtomic(ctx context.Context, src, dst string) 
 	if err != nil {
 		return fmt.Errorf("abrir binario origen %s: %w", src, err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 
 	out, err := os.CreateTemp(filepath.Dir(dst), ".agy-gomemory-bin-*.tmp")
 	if err != nil {
@@ -258,7 +258,7 @@ func (s *InstallStorage) IsShimFile(path string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	buf := make([]byte, 256)
 	n, _ := f.Read(buf)
 	return strings.Contains(string(buf[:n]), install.ShimMarker)

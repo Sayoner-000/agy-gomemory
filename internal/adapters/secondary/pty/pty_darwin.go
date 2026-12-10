@@ -22,14 +22,17 @@ func openPTY() (master *os.File, slave *os.File, err error) {
 		return nil, nil, e
 	}
 
+	//nolint:staticcheck // darwin PTY ioctls require direct syscall without cgo
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, ptmx.Fd(), unix.TIOCPTYGRANT, 0); errno != 0 {
 		return cleanup(fmt.Errorf("conceder permisos pts (TIOCPTYGRANT): %w", errno))
 	}
+	//nolint:staticcheck // darwin PTY ioctls require direct syscall without cgo
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, ptmx.Fd(), unix.TIOCPTYUNLK, 0); errno != 0 {
 		return cleanup(fmt.Errorf("desbloquear pts (TIOCPTYUNLK): %w", errno))
 	}
 
 	var nameBuf [128]byte
+	//nolint:staticcheck // darwin PTY ioctls require direct syscall without cgo
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, ptmx.Fd(), unix.TIOCPTYGNAME, uintptr(unsafe.Pointer(&nameBuf[0]))); errno != 0 {
 		return cleanup(fmt.Errorf("obtener nombre pts (TIOCPTYGNAME): %w", errno))
 	}

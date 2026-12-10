@@ -61,7 +61,7 @@ func (c *ReleaseClient) ResolveLatestTag(ctx context.Context, apiBase, repo, use
 	if err != nil {
 		return "", fmt.Errorf("consultar última release en %s: %w", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub API respondió HTTP %d al consultar %s", resp.StatusCode, url)
 	}
@@ -107,7 +107,7 @@ func (c *ReleaseClient) DownloadToTemp(ctx context.Context, url, dstBinaryPath, 
 	if err != nil {
 		return "", "", fmt.Errorf("descargar %s: %w", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return "", "", fmt.Errorf("HTTP %d al descargar %s", resp.StatusCode, url)
 	}

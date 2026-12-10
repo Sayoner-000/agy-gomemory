@@ -254,7 +254,7 @@ func (u *InstallUseCase) Execute(ctx context.Context, opts install.Options, out 
 	if opts.ApplyHooks {
 		if cfg.Flow {
 			group := install.HookGroup(p.Binary)
-			prev := install.PrevValue{}
+			var prev install.PrevValue
 			if hooksState != nil {
 				prev = hooksState.Previous
 			} else {

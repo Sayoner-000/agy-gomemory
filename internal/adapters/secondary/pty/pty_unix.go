@@ -44,7 +44,7 @@ func isShimFile(path string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	buf := make([]byte, 256)
 	n, _ := f.Read(buf)
 	return bytes.Contains(buf[:n], []byte(install.ShimMarker))
@@ -86,15 +86,15 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 		}
 	}
 
-	var stdin io.Reader = opts.Stdin
+	stdin := opts.Stdin
 	if stdin == nil {
 		stdin = os.Stdin
 	}
-	var stdout io.Writer = opts.Stdout
+	stdout := opts.Stdout
 	if stdout == nil {
 		stdout = os.Stdout
 	}
-	var stderr io.Writer = opts.Stderr
+	stderr := opts.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
 	}
@@ -119,7 +119,7 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 	if err != nil {
 		return 1, err
 	}
-	defer ptmx.Close()
+	defer func() { _ = ptmx.Close() }()
 
 	stdinFile, stdinIsFile := stdin.(*os.File)
 	stdinIsTTY := stdinIsFile && term.IsTerminal(int(stdinFile.Fd()))

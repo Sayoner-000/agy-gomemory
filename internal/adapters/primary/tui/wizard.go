@@ -386,9 +386,10 @@ func (u *ttyUI) ConfirmBox(title string, details []string) (Decision, error) {
 			if i == idx {
 				bg := "accent"
 				fg := "abismo"
-				if c.dec == DecisionCancel {
+				switch c.dec {
+				case DecisionCancel:
 					bg, fg = "errBg", "error"
-				} else if c.dec == DecisionSkip {
+				case DecisionSkip:
 					bg, fg = "warnBg", "warning"
 				}
 				btns = append(btns, p.Chip(bg, fg, "● "+c.label, true))
@@ -427,9 +428,10 @@ func (u *ttyUI) ConfirmBox(title string, details []string) (Decision, error) {
 			chosen := choices[idx]
 			role := "accent"
 			glyph := "✓"
-			if chosen.dec == DecisionSkip {
+			switch chosen.dec {
+			case DecisionSkip:
 				role, glyph = "warning", "○"
-			} else if chosen.dec == DecisionCancel {
+			case DecisionCancel:
 				role, glyph = "error", "✗"
 			}
 			fmt.Fprintf(u.out, "%s  %s %s %s\n",
