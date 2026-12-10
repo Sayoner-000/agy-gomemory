@@ -23,6 +23,8 @@ const (
 	DefaultScheme   = "tokyo night"
 	ShellBlockStart = "# >>> agy-gomemory hide-email >>>"
 	ShellBlockEnd   = "# <<< agy-gomemory hide-email <<<"
+	ShimMarker      = "# agy-gomemory-shim"
+	ShimRealName    = ".agy-real"
 )
 
 // Options controla la instalación de agy-gomemory.
@@ -86,6 +88,12 @@ type ShellState struct {
 	ExtraPaths []string `json:"extra_paths,omitempty"`
 }
 
+// ShimState registra el envoltorio transparente instalado sobre el binario agy.
+type ShimState struct {
+	Path     string `json:"path"`
+	RealPath string `json:"real_path"`
+}
+
 // FontsState registra las fuentes Nerd Font instaladas por agy-gomemory.
 type FontsState struct {
 	Dir       string   `json:"dir"`
@@ -103,6 +111,8 @@ type State struct {
 	Hooks        *HooksState          `json:"hooks,omitempty"`
 	MCP          *MCPState            `json:"mcp,omitempty"`
 	Shell        *ShellState          `json:"shell,omitempty"`
+	Shim         *ShimState           `json:"shim,omitempty"`
+	LinkPath     string               `json:"link_path,omitempty"`
 	Fonts        *FontsState          `json:"fonts,omitempty"`
 }
 
@@ -159,6 +169,11 @@ func sameJSON(a, b any) bool {
 		return reflect.DeepEqual(a, b)
 	}
 	return string(aj) == string(bj)
+}
+
+// ReadState lee state.json si existe (nil si no está instalado).
+func ReadState(file string) *State {
+	return readState(file)
 }
 
 func readState(file string) *State {
@@ -348,6 +363,155 @@ func shellBlockPresent(rcPath string) bool {
 	return strings.Contains(string(raw), ShellBlockStart) && strings.Contains(string(raw), ShellBlockEnd)
 }
 
+// IsShimFile indica si path es un shim gestionado por agy-gomemory.
+func IsShimFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 256)
+	n, _ := f.Read(buf)
+	return strings.Contains(string(buf[:n]), ShimMarker)
+}
+
+func resolveAgyBinary(getenv func(string) string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	isExecFile := func(p string) bool {
+		if p == "" {
+			return false
+		}
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() {
+			return false
+		}
+		return info.Mode()&0o111 != 0
+	}
+	if explicit := strings.TrimSpace(getenv("AGY_BIN")); isExecFile(explicit) {
+		return explicit
+	}
+	if home := strings.TrimSpace(getenv("HOME")); home != "" {
+		cand := filepath.Join(home, ".local", "bin", "agy")
+		if isExecFile(cand) {
+			return cand
+		}
+	}
+	for _, dir := range filepath.SplitList(getenv("PATH")) {
+		if dir == "" {
+			continue
+		}
+		cand := filepath.Join(dir, "agy")
+		if isExecFile(cand) {
+			return cand
+		}
+	}
+	return ""
+}
+
+func shimScript(binPath, realPath string) string {
+	return "#!/bin/sh\n" +
+		ShimMarker + "\n" +
+		"if [ -x " + quoteArg(binPath) + " ]; then\n" +
+		"  exec " + quoteArg(binPath) + " run --bin " + quoteArg(realPath) + " \"$@\"\n" +
+		"fi\n" +
+		"exec " + quoteArg(realPath) + " \"$@\"\n"
+}
+
+func installAgyShim(agyPath, binPath string) (*ShimState, error) {
+	realPath := filepath.Join(filepath.Dir(agyPath), ShimRealName)
+	if IsShimFile(agyPath) {
+		if _, err := os.Stat(realPath); err != nil {
+			return nil, fmt.Errorf("shim existente sin binario real %s: %w", realPath, err)
+		}
+		if err := writeTextAtomic(agyPath, shimScript(binPath, realPath), 0o755); err != nil {
+			return nil, err
+		}
+		return &ShimState{Path: agyPath, RealPath: realPath}, nil
+	}
+	if err := os.Rename(agyPath, realPath); err != nil {
+		return nil, err
+	}
+	if err := writeTextAtomic(agyPath, shimScript(binPath, realPath), 0o755); err != nil {
+		_ = os.Rename(realPath, agyPath)
+		return nil, err
+	}
+	return &ShimState{Path: agyPath, RealPath: realPath}, nil
+}
+
+func restoreAgyShim(ss *ShimState) (bool, error) {
+	if ss == nil || ss.Path == "" || ss.RealPath == "" {
+		return false, nil
+	}
+	if _, err := os.Stat(ss.RealPath); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if IsShimFile(ss.Path) {
+		if err := os.Rename(ss.RealPath, ss.Path); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	// Si agy fue sobrescrito por su propio actualizador, limpiar el .agy-real residual.
+	_ = os.Remove(ss.RealPath)
+	return false, nil
+}
+
+func installBinLink(binPath, linkPath string) (string, error) {
+	if linkPath == "" {
+		return "", nil
+	}
+	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		if err := copyBinaryAtomic(binPath, linkPath); err != nil {
+			return "", err
+		}
+		return linkPath, nil
+	}
+	if fi, err := os.Lstat(linkPath); err == nil && fi.Mode()&os.ModeSymlink == 0 {
+		// No sobrescribir un binario regular distinto gestionado por el usuario.
+		return "", nil
+	}
+	tmp := fmt.Sprintf("%s.agy-gomemory-%d.tmp", linkPath, os.Getpid())
+	_ = os.Remove(tmp)
+	if err := os.Symlink(binPath, tmp); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, linkPath); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return linkPath, nil
+}
+
+func removeBinLink(linkPath, binPath string) bool {
+	if linkPath == "" {
+		return false
+	}
+	fi, err := os.Lstat(linkPath)
+	if err != nil {
+		return false
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		if target, err := os.Readlink(linkPath); err == nil && target == binPath {
+			return os.Remove(linkPath) == nil
+		}
+	}
+	return false
+}
+
 // Install aplica la configuración en settings.json, hooks.json y mcp_config.json de forma atómica.
 func Install(_ context.Context, opts Options, getenv func(string) string, out io.Writer) error {
 	if out == nil {
@@ -361,6 +525,7 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 	state := readState(p.State)
 
 	cfg := opts.Config
+	cfg.Version = config.Version
 	cfg.Normalize()
 	if memBin, err := exec.LookPath("mem"); err == nil {
 		cfg.MemPath = memBin
@@ -494,6 +659,13 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 	if err := copyBinaryAtomic(srcBin, p.Binary); err != nil {
 		return err
 	}
+	linkPath := ""
+	if state != nil {
+		linkPath = state.LinkPath
+	}
+	if createdLink, linkErr := installBinLink(p.Binary, p.BinLink); linkErr == nil && createdLink != "" {
+		linkPath = createdLink
+	}
 	if err := config.SaveAtomic(p.Config, cfg); err != nil {
 		return err
 	}
@@ -566,37 +738,82 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 	}
 
 	var shellState *ShellState
+	var shimState *ShimState
 	if state != nil {
 		shellState = state.Shell
+		shimState = state.Shim
+	}
+	cleanLegacyShellBlocks := func() {
+		var rcs []string
+		seen := map[string]bool{}
+		addRC := func(rc string) {
+			if rc != "" && !seen[rc] {
+				seen[rc] = true
+				rcs = append(rcs, rc)
+			}
+		}
+		if shellState != nil {
+			addRC(shellState.Path)
+			for _, extra := range shellState.ExtraPaths {
+				addRC(extra)
+			}
+		}
+		addRC(shellRC)
+		if strings.TrimSpace(getenv("AGY_GOMEMORY_SHELL_RC")) == "" {
+			if home := strings.TrimSpace(getenv("HOME")); home != "" {
+				addRC(filepath.Join(home, ".zshrc"))
+				addRC(filepath.Join(home, ".bashrc"))
+			}
+		}
+		for _, rc := range rcs {
+			_, _ = removeShellBlock(rc)
+		}
+		shellState = nil
 	}
 	if opts.ApplyShell {
-		if needShell && shellRC != "" {
-			if err := upsertShellBlock(shellRC, p.Binary); err != nil {
-				return err
+		if needShell {
+			shimInstalled := false
+			if agyBin := resolveAgyBinary(getenv); agyBin != "" {
+				if ss, err := installAgyShim(agyBin, p.Binary); err == nil && ss != nil {
+					shimState = ss
+					shimInstalled = true
+					cleanLegacyShellBlocks()
+				}
 			}
-			var extraRCs []string
-			if strings.TrimSpace(getenv("AGY_GOMEMORY_SHELL_RC")) == "" {
-				if home := strings.TrimSpace(getenv("HOME")); home != "" {
-					for _, cand := range []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bashrc")} {
-						if cand == shellRC {
-							continue
-						}
-						if _, err := os.Stat(cand); err == nil {
-							if err := upsertShellBlock(cand, p.Binary); err == nil {
-								extraRCs = append(extraRCs, cand)
+			if !shimInstalled && shellRC != "" {
+				if err := upsertShellBlock(shellRC, p.Binary); err != nil {
+					return err
+				}
+				var extraRCs []string
+				if strings.TrimSpace(getenv("AGY_GOMEMORY_SHELL_RC")) == "" {
+					if home := strings.TrimSpace(getenv("HOME")); home != "" {
+						for _, cand := range []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bashrc")} {
+							if cand == shellRC {
+								continue
+							}
+							if _, err := os.Stat(cand); err == nil {
+								if err := upsertShellBlock(cand, p.Binary); err == nil {
+									extraRCs = append(extraRCs, cand)
+								}
 							}
 						}
 					}
 				}
+				shellState = &ShellState{Path: shellRC, ExtraPaths: extraRCs}
 			}
-			shellState = &ShellState{Path: shellRC, ExtraPaths: extraRCs}
-		} else if !needShell && shellState != nil {
-			for _, rc := range append([]string{shellState.Path}, shellState.ExtraPaths...) {
-				if removed, err := removeShellBlock(rc); err == nil && removed {
-					fmt.Fprintf(out, "✓ %s: bloque agy-gomemory retirado\n", rc)
+		} else {
+			if restored, err := restoreAgyShim(shimState); err == nil && restored {
+				fmt.Fprintf(out, "✓ %s: binario original agy restaurado\n", shimState.Path)
+			}
+			shimState = nil
+			if shellState != nil {
+				for _, rc := range append([]string{shellState.Path}, shellState.ExtraPaths...) {
+					if removed, err := removeShellBlock(rc); err == nil && removed {
+						fmt.Fprintf(out, "✓ %s: bloque agy-gomemory retirado\n", rc)
+					}
 				}
+				shellState = nil
 			}
-			shellState = nil
 		}
 	}
 
@@ -658,19 +875,27 @@ func Install(_ context.Context, opts Options, getenv func(string) string, out io
 		Hooks:        hooksState,
 		MCP:          mcpState,
 		Shell:        shellState,
+		Shim:         shimState,
+		LinkPath:     linkPath,
 		Fonts:        fontsState,
 	}); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(out, "\n✓ Instalado en %s\n", p.InstallDir)
+	if linkPath != "" {
+		fmt.Fprintf(out, "  · Comando global enlazado en %s (usa `agy-gomemory update` para actualizar).\n", linkPath)
+	}
 	if cfg.MemPath == "" {
 		fmt.Fprintln(out, "  · mem no está en el PATH (instálalo para activar gomemory MCP y HCD).")
 	}
 	if cfg.CodegraphPath == "" {
 		fmt.Fprintln(out, "  · codegraph no está en el PATH (instálalo para activar el grafo de código).")
 	}
-	if shellState != nil {
+	if shimState != nil {
+		fmt.Fprintf(out, "  · Enmascaramiento PTY automático activo en %s (hide_email=%v · popup_dinamico=%v; sin recargar shell).\n",
+			shimState.Path, cfg.HideEmail, cfg.AutoHCDClarify)
+	} else if shellState != nil {
 		fmt.Fprintf(out, "  · Wrapper PTY configurado en %s (hide_email=%v · popup_dinamico=%v [/socratica, /plan, HCD]; ejecuta `source %s` o abre otra terminal).\n",
 			shellState.Path, cfg.HideEmail, cfg.AutoHCDClarify, shellState.Path)
 	}
@@ -798,6 +1023,18 @@ func Uninstall(_ context.Context, opts UninstallOptions, getenv func(string) str
 
 	restoreHooks(state.Hooks, opts.Force, out)
 	restoreMCPs(state.MCP, out)
+	if state.Shim != nil {
+		if restored, err := restoreAgyShim(state.Shim); err != nil {
+			fmt.Fprintf(out, "· shim %s: %v\n", state.Shim.Path, err)
+		} else if restored {
+			fmt.Fprintf(out, "✓ %s: binario original agy restaurado\n", state.Shim.Path)
+		}
+	}
+	if state.LinkPath != "" {
+		if removeBinLink(state.LinkPath, p.Binary) {
+			fmt.Fprintf(out, "✓ %s: enlace global retirado\n", state.LinkPath)
+		}
+	}
 	if state.Shell != nil {
 		for _, rc := range append([]string{state.Shell.Path}, state.Shell.ExtraPaths...) {
 			if removed, err := removeShellBlock(rc); err != nil {
@@ -839,6 +1076,13 @@ func PrintStatus(_ context.Context, getenv func(string) string, out io.Writer) {
 		binMark = "✗ falta (reinstala)"
 	}
 	fmt.Fprintf(out, "binario:  %s %s\n", p.Binary, binMark)
+	if state.LinkPath != "" {
+		linkMark := "✓"
+		if _, err := os.Stat(state.LinkPath); err != nil {
+			linkMark = "✗ falta"
+		}
+		fmt.Fprintf(out, "cli PATH: %s %s\n", state.LinkPath, linkMark)
+	}
 	for k, v := range state.Applied {
 		if sameJSON(data[k], v) {
 			fmt.Fprintf(out, "%s: ✓ aplicado\n", k)
@@ -856,7 +1100,14 @@ func PrintStatus(_ context.Context, getenv func(string) string, out io.Writer) {
 	} else {
 		fmt.Fprintln(out, "flujo:    desactivado")
 	}
-	if state.Shell != nil {
+	if state.Shim != nil {
+		mark := "✗"
+		if IsShimFile(state.Shim.Path) {
+			mark = "✓"
+		}
+		fmt.Fprintf(out, "pty:      %s shim automático (%s) · hide_email=%v · popup_dinamico=%v (/socratica, /plan, HCD)\n",
+			mark, state.Shim.Path, cfg.HideEmail, cfg.AutoHCDClarify)
+	} else if state.Shell != nil {
 		mark := "✗"
 		if shellBlockPresent(state.Shell.Path) {
 			mark = "✓"

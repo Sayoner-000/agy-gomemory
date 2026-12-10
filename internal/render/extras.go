@@ -17,8 +17,23 @@ import (
 
 const (
 	cacheVersion = 5
-	cacheTTL     = 10 * time.Second
+	cacheTTL     = 3 * time.Second
 )
+
+func extrasCacheFile(cwd string) string {
+	dir := filepath.Join(os.TempDir(), "agy-gomemory")
+	sum := sha1.Sum([]byte(cwd))
+	key := hex.EncodeToString(sum[:])[:16]
+	return filepath.Join(dir, key+".json")
+}
+
+// InvalidateExtrasCache borra la caché de extras para cwd (p. ej. tras `mem hcd verify`).
+func InvalidateExtrasCache(cwd string) {
+	if strings.TrimSpace(cwd) == "" {
+		return
+	}
+	_ = os.Remove(extrasCacheFile(cwd))
+}
 
 type cachedExtras struct {
 	V      int    `json:"v"`
@@ -118,12 +133,10 @@ func ComputeExtras(ctx context.Context, cwd string, data InputData, cfg config.C
 	}
 }
 
-// GetExtras devuelve Extras usando una caché de 10s en el directorio temporal.
+// GetExtras devuelve Extras usando una caché corta (3s) en el directorio temporal.
 func GetExtras(ctx context.Context, cwd string, data InputData, cfg config.Config, getenv func(string) string) Extras {
-	dir := filepath.Join(os.TempDir(), "agy-gomemory")
-	sum := sha1.Sum([]byte(cwd))
-	key := hex.EncodeToString(sum[:])[:16]
-	file := filepath.Join(dir, key+".json")
+	file := extrasCacheFile(cwd)
+	dir := filepath.Dir(file)
 
 	nowMs := time.Now().UnixMilli()
 	if raw, err := os.ReadFile(file); err == nil {

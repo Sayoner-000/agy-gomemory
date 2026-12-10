@@ -3,6 +3,7 @@
 package privacy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -17,6 +19,19 @@ import (
 
 	"github.com/Sayoner-000/agy-gomemory/internal/theme"
 )
+
+const shimMarker = "# agy-gomemory-shim"
+
+func isShimFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 256)
+	n, _ := f.Read(buf)
+	return bytes.Contains(buf[:n], []byte(shimMarker))
+}
 
 // Options configura la ejecución de agy dentro de un PTY con redacción de correos y ConfirmBox.
 type Options struct {
@@ -54,6 +69,13 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if err != nil {
 		return 1, fmt.Errorf("no se encontró %q en PATH: %w", cmdName, err)
 	}
+	// Guardia anti-recursión: si binPath apunta a nuestro propio shim, resolver .agy-real.
+	if isShimFile(binPath) {
+		realPath := filepath.Join(filepath.Dir(binPath), ".agy-real")
+		if _, statErr := os.Stat(realPath); statErr == nil {
+			binPath = realPath
+		}
+	}
 
 	stdin := opts.Stdin
 	if stdin == nil {
@@ -62,6 +84,26 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	stdout := opts.Stdout
 	if stdout == nil {
 		stdout = os.Stdout
+	}
+	stderr := opts.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
+	// Si ya estamos dentro de un proceso envuelto por agy-gomemory, evitar doble PTY.
+	if os.Getenv("AGY_GOMEMORY_WRAPPED") == "1" {
+		cmd := exec.CommandContext(ctx, binPath, opts.Args...)
+		cmd.Stdin = stdin
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+		if err := cmd.Run(); err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				return exitErr.ExitCode(), nil
+			}
+			return 1, err
+		}
+		return 0, nil
 	}
 
 	ptmx, pts, err := openPTY()
@@ -80,6 +122,7 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	}
 
 	cmd := exec.CommandContext(ctx, binPath, opts.Args...)
+	cmd.Env = append(os.Environ(), "AGY_GOMEMORY_WRAPPED=1")
 	cmd.Stdin = pts
 	cmd.Stdout = pts
 	cmd.Stderr = pts

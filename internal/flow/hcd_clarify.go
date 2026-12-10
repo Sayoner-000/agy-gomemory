@@ -33,17 +33,17 @@ func DetectDynamicClarifyTrigger(userInput string) string {
 
 // BuildPreInvocationDynamicPopup construye un HookOutput dinámico cuando el usuario
 // invoca /socratica o /plan para abrir el selector interactivo ask_question.
+// Solo se emite en la primera invocación del turno (invocationNum == 0 o nil)
+// para evitar re-inyectar el aviso en cada sub-llamada de herramientas.
 func BuildPreInvocationDynamicPopup(userInput string, invocationNum *int, lastNotifiedKey string) (*HookOutput, string) {
+	if invocationNum != nil && *invocationNum != 0 {
+		return nil, lastNotifiedKey
+	}
 	trigger := DetectDynamicClarifyTrigger(userInput)
 	if trigger == "" {
 		return nil, lastNotifiedKey
 	}
-	var key string
-	if invocationNum != nil {
-		key = fmt.Sprintf("dynamic:%s:%d", trigger, *invocationNum)
-	} else {
-		key = fmt.Sprintf("dynamic:%s:%s", trigger, strings.TrimSpace(userInput))
-	}
+	key := fmt.Sprintf("dynamic:%s:%s", trigger, strings.TrimSpace(userInput))
 	if key == lastNotifiedKey {
 		return nil, lastNotifiedKey
 	}
@@ -55,7 +55,7 @@ func BuildPreInvocationDynamicPopup(userInput string, invocationNum *int, lastNo
 		msg = "[agy-gomemory Plan] Se invocó /plan. Antes de cerrar el plan o modificar archivos, abre el popup interactivo nativo usando la herramienta ask_question para formular y aclarar ambigüedades, alcance o decisiones de diseño (máximo 3 preguntas concretas con la opción recomendada primero)."
 	}
 	return &HookOutput{
-		InjectSteps: []InjectStep{{SystemMessage: msg}},
+		InjectSteps: []InjectStep{{EphemeralMessage: msg}},
 	}, key
 }
 
@@ -71,9 +71,10 @@ type HCDClarifyState struct {
 	} `json:"next_action"`
 }
 
-// InjectStep sigue el contrato oficial de PreInvocation en agy CLI.
+// InjectStep sigue el contrato real de PreInvocation en agy CLI.
+// En PreInvocation, agy procesa `ephemeralMessage` (e ignora `systemMessage` como cadena).
 type InjectStep struct {
-	SystemMessage string `json:"systemMessage"`
+	EphemeralMessage string `json:"ephemeralMessage"`
 }
 
 // HookOutput es la salida JSON por stdout para hooks PreInvocation de agy CLI.
@@ -105,7 +106,7 @@ func BuildPreInvocationClarify(state HCDClarifyState, lastNotifiedKey string) (*
 		state.UnitID, why,
 	)
 	return &HookOutput{
-		InjectSteps: []InjectStep{{SystemMessage: msg}},
+		InjectSteps: []InjectStep{{EphemeralMessage: msg}},
 	}, key
 }
 

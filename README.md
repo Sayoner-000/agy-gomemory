@@ -1,6 +1,6 @@
 # agy-gomemory
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.2.0)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml)
 
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/insta
 
 ### Descarga directa del binario
 
-Descarga el archivo correspondiente desde [Releases v2.1.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.1.0):
+Descarga el archivo correspondiente desde [Releases v2.2.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.2.0):
 
 | Plataforma | Archivo |
 |---|---|
@@ -47,42 +47,54 @@ chmod +x agy-gomemory-darwin-arm64
 ./agy-gomemory-darwin-arm64 install
 ```
 
-El instalador copia el binario a `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`, instala las Nerd Fonts embebidas y pide confirmación antes de modificar `settings.json`, `hooks.json`, `mcp_config.json` y el perfil de shell (`~/.zshrc` y `~/.bashrc` si existe). Después de instalar, recarga tu perfil (`source ~/.zshrc` o `source ~/.bashrc`) y reinicia `agy`.
+El instalador copia el binario a `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`, enlaza el comando global en `~/.local/bin/agy-gomemory`, instala las Nerd Fonts embebidas, envuelve `~/.local/bin/agy` con un shim transparente (el ocultado de correo queda activo de inmediato sin ejecutar `source ~/.zshrc`) y configura `settings.json`, `hooks.json` y `mcp_config.json`.
+
+### Actualizar a la última versión
+
+Una vez instalado, no necesitas volver a ejecutar `curl ... | bash`:
+
+```bash
+agy-gomemory update           # descarga, verifica SHA-256 y re-aplica configuración
+agy-gomemory update --check   # solo comprueba si hay versión nueva
+agy-gomemory update --force   # reinstala la versión actual
+```
 
 ## Personalización
 
 Hay 9 paletas integradas (`gomemory`, `claude`, `tokyo`, `nord`, `catppuccin`, `rosepine`, `dracula`, `obsidian`, `emerald`), 4 estilos (`surface`, `capsule`, `powerline`, `clean`) y 3 presets de densidad (`cockpit`, `focus`, `studio`).
 
-Una vez instalado, puedes ajustar la configuración con el binario en `~/.gemini/antigravity-cli/agy-gomemory/agy-gomemory`:
+Una vez instalado, `agy-gomemory` queda disponible directamente en tu `PATH` (`~/.local/bin/agy-gomemory`):
 
 ```bash
-BIN="$HOME/.gemini/antigravity-cli/agy-gomemory/agy-gomemory"
+# Actualizar a la última release verificada con SHA-256
+agy-gomemory update
 
 # Cambiar paleta, estilo o un color puntual
-"$BIN" config --palette claude --style powerline --set-color accent=#22e3f7
+agy-gomemory config --palette claude --style powerline --set-color accent=#22e3f7
 
 # Ver todas las paletas en tu terminal
-"$BIN" preview --all-palettes
+agy-gomemory preview --all-palettes
 
 # Ajustar máscara de correo o marca inicial
-"$BIN" config --hide-email-mask "[privado]" --brand mem
+agy-gomemory config --hide-email-mask "[privado]" --brand mem
 
 # Instalar o comprobar las 4 Nerd Fonts embebidas
-"$BIN" fonts
+agy-gomemory fonts
 ```
 
 ## Comandos
 
 | Comando | Descripción |
 |---|---|
-| `install` | Instala el binario y las Nerd Fonts embebidas, abre el asistente (o aplica flags con `-y`) y configura `settings.json`, `hooks.json`, `mcp_config.json` y el wrapper de shell. |
+| `install` | Instala el binario, enlace en `~/.local/bin/agy-gomemory`, shim automático de `agy`, Nerd Fonts embebidas y configuración de `settings.json`, `hooks.json` y `mcp_config.json`. |
+| `update` | Descarga e instala la última release desde GitHub Releases verificando `SHA256SUMS.txt` (`--check`, `--force`, `--version`, `--repo`). |
 | `run` | Ejecuta `agy` en un PTY (macOS y Linux) ocultando correos en el encabezado y reenviando cualquier flag a `agy`. |
 | `fonts` | Extrae e instala las 4 Nerd Fonts embebidas en el directorio de fuentes del usuario. |
 | `config` | Reabre el asistente o actualiza `config.json` mediante flags (`--show`, `--palette`, `--style`, `--preset`, `--brand`, `--set-color`, `--hide-email`, `--auto-hcd-clarify`). |
 | `preview` | Renderiza la barra con datos de ejemplo (`--palette`, `--style`, `--preset`, `--layout`, `--width`, `--all-palettes`). |
-| `status` | Muestra el estado del binario, hooks, wrapper PTY, fuentes y perfil activo. |
-| `doctor` | Comprueba `mem`, `codegraph`, `mcp_config.json`, contraste WCAG, Nerd Fonts y directorios MCP huérfanos (`--clean-stale`). |
-| `uninstall` | Revierte lo modificado en `settings.json`, `hooks.json`, `mcp_config.json`, perfiles de shell y fuentes instaladas por `agy-gomemory` (`--full`, `--force`). |
+| `status` | Muestra el estado del binario, enlace `PATH`, hooks, shim/wrapper PTY, fuentes y perfil activo. |
+| `doctor` | Comprueba `agy-gomemory` en `PATH`, shim de ocultado de correo, `mem`, `codegraph`, `mcp_config.json`, contraste WCAG, Nerd Fonts y directorios MCP huérfanos (`--clean-stale`). |
+| `uninstall` | Revierte lo modificado en `settings.json`, `hooks.json`, `mcp_config.json`, restaura el binario original `agy`, retira el enlace en `~/.local/bin/agy-gomemory` y limpia fuentes instaladas (`--full`, `--force`). |
 
 ## Documentación
 

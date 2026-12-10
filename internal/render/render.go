@@ -887,6 +887,37 @@ func RenderSessionMeta(data InputData, opts Options, width, labelW int) []string
 }
 
 // RenderHCD dibuja la línea de la unidad HCD con barra de progreso o badge de aclaración.
+// syncHCDWithPlanSteps refleja el avance de `update_steps` de agy en la barra HCD
+// mientras la unidad está en implementación y aún no tiene todas las tareas verificadas.
+func syncHCDWithPlanSteps(hcd *HCDInfo, turn *flow.Turn) *HCDInfo {
+	if hcd == nil || turn == nil || turn.PlanTotal <= 0 || hcd.Total <= 0 {
+		return hcd
+	}
+	if !strings.EqualFold(hcd.Stage, "implement") && hcd.Done > 0 {
+		return hcd
+	}
+	syncedDone := hcd.Done
+	if turn.PlanTotal == hcd.Total {
+		if turn.PlanDone > syncedDone {
+			syncedDone = turn.PlanDone
+		}
+	} else if hcd.Done == 0 && turn.PlanDone > 0 {
+		scaled := int(math.Round(float64(turn.PlanDone) / float64(turn.PlanTotal) * float64(hcd.Total)))
+		if scaled > hcd.Total {
+			scaled = hcd.Total
+		}
+		if scaled > syncedDone {
+			syncedDone = scaled
+		}
+	}
+	if syncedDone == hcd.Done {
+		return hcd
+	}
+	copyHCD := *hcd
+	copyHCD.Done = syncedDone
+	return &copyHCD
+}
+
 func RenderHCD(hcd *HCDInfo, opts Options, width int) []string {
 	if !opts.Config.ShowHCD || hcd == nil || hcd.ID == "" {
 		return nil
@@ -1145,7 +1176,8 @@ func ComposeLines(data InputData, extras Extras, turn *flow.Turn, opts Options) 
 		leftW = width
 	}
 
-	hcdLines := RenderHCD(extras.HCD, opts, leftW)
+	hcdView := syncHCDWithPlanSteps(extras.HCD, turn)
+	hcdLines := RenderHCD(hcdView, opts, leftW)
 	flowLines := RenderFlow(turn, opts, leftW)
 	agentLines := RenderAgentMeta(data, turn, opts, leftW)
 	leftBody := append(append(append([]string{}, hcdLines...), flowLines...), agentLines...)
