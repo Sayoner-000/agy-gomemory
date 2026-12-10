@@ -243,6 +243,56 @@ func TestHookHCDClarifyFallback(t *testing.T) {
 	}
 }
 
+func TestHookNotifiesDynamicOverlay(t *testing.T) {
+	env := &fakes.Env{Cwd: "/repo"}
+	paths := &fakes.PathResolver{Paths: config.Paths{Config: "/tmp/c"}, FlowD: "/tmp/flow"}
+	st := flow.HCDClarifyState{OK: true, UnitID: "HCD-009", Stage: "clarify", DefinitionRevision: "rev1"}
+
+	questions := `[{\"options\":[\"A\",\"B\"],\"question\":\"¿Uno?\"},{\"options\":[\"C\"],\"question\":\"¿Dos?\"}]`
+	cases := []struct {
+		name, ev   string
+		clarify    bool
+		wantQ      string
+		wantSteps  int
+		wantStdout string
+	}{
+		{name: "ask_question", ev: `{"hookEventName":"PreToolUse","conversationId":"c4","cwd":"/repo","toolCall":{"name":"ask_question","args":{"questions":"` + questions + `"}}}`, wantQ: "¿Uno?", wantSteps: 2},
+		{name: "otra_herramienta", ev: `{"hookEventName":"PreToolUse","conversationId":"c4","cwd":"/repo","toolCall":{"name":"run_command","args":{}}}`},
+		// PreInvocation ya no abre cuadro: solo emite injectSteps para que el modelo use ask_question.
+		{name: "plan", ev: `{"hookEventName":"PreInvocation","conversationId":"c3","cwd":"/repo","invocationNum":0,"lastUserInput":"/plan arma"}`, wantStdout: "injectSteps"},
+		{name: "clarify", ev: `{"hookEventName":"PreInvocation","conversationId":"c5","cwd":"/repo","invocationNum":0,"lastUserInput":"hola"}`, clarify: true, wantStdout: "HCD-009"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hcd := &fakes.HCDQuery{}
+			if tc.clarify {
+				hcd.Clarify = st
+			}
+			notifier := &fakes.OverlayNotifier{}
+			uc := application.NewHookUseCase(env, fakes.Clock{}, paths, &fakes.ConfigRepo{}, &fakes.TurnRepo{}, hcd, &fakes.ExtrasCache{}).
+				WithOverlayNotifier(notifier)
+			var out bytes.Buffer
+			uc.Execute(context.Background(), strings.NewReader(tc.ev), &out)
+			if !strings.Contains(out.String(), tc.wantStdout) {
+				t.Fatalf("stdout=%q want %q", out.String(), tc.wantStdout)
+			}
+			if tc.wantQ == "" {
+				if len(notifier.Requests) != 0 {
+					t.Fatalf("no debía notificar: %+v", notifier.Requests)
+				}
+				return
+			}
+			if len(notifier.Requests) != 1 {
+				t.Fatalf("requests=%+v", notifier.Requests)
+			}
+			r := notifier.Requests[0]
+			if r.Question != tc.wantQ || 1+len(r.Followups) != tc.wantSteps {
+				t.Fatalf("req=%+v", r)
+			}
+		})
+	}
+}
+
 func TestInstallInteractiveShellBlockAndUninstallFull(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()

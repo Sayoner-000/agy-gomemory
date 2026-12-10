@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -22,8 +23,9 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/privacy"
 )
 
-// OverlayFunc abre el cuadro ConfirmBox en pantalla alterna cuando el usuario pulsa el atajo.
-type OverlayFunc func(in io.Reader, out io.Writer, opts ports.PTYRunOptions, width int) (privacy.Action, error)
+// OverlayFunc abre el cuadro ConfirmBox en pantalla alterna, por atajo (req nil)
+// o por petición dinámica de un hook (req con título, detalles y opciones).
+type OverlayFunc func(in io.Reader, out io.Writer, opts ports.PTYRunOptions, width, height int, req *privacy.OverlayRequest) (privacy.Action, error)
 
 // Runner implementa ports.PTYRunnerPort sobre PTY nativo en Linux y macOS.
 type Runner struct {
@@ -58,13 +60,59 @@ func inheritWinsize(src, dst *os.File) {
 	_ = unix.IoctlSetWinsize(int(dst.Fd()), unix.TIOCSWINSZ, ws)
 }
 
-func terminalWidth(out io.Writer) int {
+func terminalSize(out io.Writer) (width, height int) {
+	width, height = 80, 24
 	if f, ok := out.(*os.File); ok {
-		if tw, _, err := term.GetSize(int(f.Fd())); err == nil && tw > 20 {
-			return tw
+		if tw, th, err := term.GetSize(int(f.Fd())); err == nil {
+			if tw > 20 {
+				width = tw
+			}
+			if th > 4 {
+				height = th
+			}
 		}
 	}
-	return 80
+	return width, height
+}
+
+// forceRepaint cambia el tamaño del PTY una fila y lo restaura: el kernel envía
+// SIGWINCH a agy, que repinta su interfaz completa y cubre lo que tapó el cuadro.
+func forceRepaint(src, ptmx *os.File) {
+	ws, err := unix.IoctlGetWinsize(int(src.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return
+	}
+	tmp := *ws
+	if tmp.Row > 2 {
+		tmp.Row--
+	} else if tmp.Col > 2 {
+		tmp.Col--
+	}
+	_ = unix.IoctlSetWinsize(int(ptmx.Fd()), unix.TIOCSWINSZ, &tmp)
+	time.Sleep(repaintNudgeDelay)
+	_ = unix.IoctlSetWinsize(int(ptmx.Fd()), unix.TIOCSWINSZ, ws)
+}
+
+const repaintNudgeDelay = 50 * time.Millisecond
+
+// forwardOverlaySignals convierte cada SIGUSR1 en una petición validada en triggers.
+// Si ya hay una pendiente (cuadro abierto o a punto de abrirse), descarta la nueva.
+func forwardOverlaySignals(sig <-chan os.Signal, file string, triggers chan<- privacy.OverlayRequest, done <-chan struct{}) {
+	for {
+		select {
+		case <-sig:
+			req, err := readOverlayRequest(file)
+			if err != nil {
+				continue
+			}
+			select {
+			case triggers <- req:
+			default:
+			}
+		case <-done:
+			return
+		}
+	}
 }
 
 // Run ejecuta el binario indicado (por defecto "agy") dentro de un PTY, oculta correos
@@ -131,8 +179,23 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 		}
 	}
 
+	// ConfirmBox dinámico: directorio privado (0700) para la petición y SIGUSR1 registrado
+	// antes de arrancar agy, para que una señal temprana no termine el wrapper.
+	overlayEnabled := opts.ConfirmBox && stdinIsTTY && r.openOverlay != nil
+	var overlayFile string
+	var usr1Ch chan os.Signal
+	if overlayEnabled {
+		if dir, dirErr := os.MkdirTemp("", overlayDirPattern+"*"); dirErr == nil {
+			defer func() { _ = os.RemoveAll(dir) }()
+			overlayFile = filepath.Join(dir, overlayRequestName)
+			usr1Ch = make(chan os.Signal, 1)
+			signal.Notify(usr1Ch, syscall.SIGUSR1)
+			defer signal.Stop(usr1Ch)
+		}
+	}
+
 	cmd := exec.CommandContext(ctx, binPath, opts.Args...)
-	cmd.Env = append(os.Environ(), "AGY_GOMEMORY_WRAPPED=1")
+	cmd.Env = childEnv(os.Environ(), os.Getpid(), overlayFile)
 	cmd.Stdin = pts
 	cmd.Stdout = pts
 	cmd.Stderr = pts
@@ -175,13 +238,22 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 		dst = filter
 	}
 
-	overlayEnabled := opts.ConfirmBox && stdinIsTTY && r.openOverlay != nil
+	var triggers chan privacy.OverlayRequest
+	if usr1Ch != nil {
+		triggers = make(chan privacy.OverlayRequest, 1)
+		go forwardOverlaySignals(usr1Ch, overlayFile, triggers, done)
+	}
+
 	hotkey := privacy.ParseHotkey(opts.ConfirmHotkey)
 	go func() {
 		if overlayEnabled {
-			privacy.ProxyInputWithOverlay(stdin, ptmx, pauseableOut, hotkey, true, func(in io.Reader, out io.Writer) (privacy.Action, error) {
-				return r.openOverlay(in, out, opts, terminalWidth(stdout))
-			})
+			// El cuadro se dibuja encima de la interfaz de agy (no en pantalla alterna).
+			screen := privacy.InlineScreen(func() { forceRepaint(stdinFile, ptmx) })
+			privacy.ProxyInputDynamic(privacy.StdinChannel(stdin), triggers, ptmx, pauseableOut, hotkey, screen,
+				func(in io.Reader, out io.Writer, req *privacy.OverlayRequest) (privacy.Action, error) {
+					w, h := terminalSize(stdout)
+					return r.openOverlay(in, out, opts, w, h, req)
+				})
 			return
 		}
 		_, _ = io.Copy(ptmx, stdin)

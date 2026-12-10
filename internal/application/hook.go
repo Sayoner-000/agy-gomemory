@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sayoner-000/agy-gomemory/internal/application/ports"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/flow"
+	"github.com/Sayoner-000/agy-gomemory/internal/domain/privacy"
 )
 
 // HookUseCase procesa eventos de hook de agy por stdin y emite injectSteps si aplica.
@@ -20,6 +21,7 @@ type HookUseCase struct {
 	turns   ports.TurnRepository
 	hcd     ports.HCDQueryPort
 	cache   ports.ExtrasCachePort
+	overlay ports.OverlayNotifierPort
 }
 
 // NewHookUseCase construye HookUseCase con sus dependencias inyectadas.
@@ -41,6 +43,13 @@ func NewHookUseCase(
 		hcd:     hcd,
 		cache:   cache,
 	}
+}
+
+// WithOverlayNotifier activa el ConfirmBox dinámico: en /plan, /socratica y HCD clarify
+// el hook pide al wrapper PTY que abra el cuadro (fire-and-forget).
+func (u *HookUseCase) WithOverlayNotifier(n ports.OverlayNotifierPort) *HookUseCase {
+	u.overlay = n
+	return u
 }
 
 // Execute procesa un evento JSON de hook (modo fail-open para no bloquear a agy).
@@ -68,6 +77,7 @@ func (u *HookUseCase) Execute(ctx context.Context, in io.Reader, out io.Writer) 
 	next := flow.ApplyEvent(prev, ev, now.UnixMilli(), cfg.LoopBreakerThreshold)
 
 	var hookOut *flow.HookOutput
+	var overlayReq *privacy.OverlayRequest
 	if ev.HookEventName == "PreInvocation" && next != nil && cfg.AutoHCDClarify {
 		var newKey string
 		hookOut, newKey = flow.BuildPreInvocationDynamicPopup(ev.LastUserInput, ev.InvocationNum, next.LastClarifyKey)
@@ -79,6 +89,12 @@ func (u *HookUseCase) Execute(ctx context.Context, in io.Reader, out io.Writer) 
 		if newKey != next.LastClarifyKey {
 			next.LastClarifyKey = newKey
 		}
+	}
+
+	// Las preguntas reales del modelo (ask_question) se muestran en el ConfirmBox del
+	// wrapper, que las responde tecleando en el prompt nativo de agy.
+	if ev.HookEventName == "PreToolUse" && ev.ToolCall != nil && ev.ToolCall.Name == flow.AskQuestionTool {
+		overlayReq = flow.BuildAskQuestionOverlay(flow.ParseAskQuestions(ev.ToolCall.Args))
 	}
 
 	if next != nil {
@@ -97,6 +113,10 @@ func (u *HookUseCase) Execute(ctx context.Context, in io.Reader, out io.Writer) 
 		if encoded, err := json.Marshal(hookOut); err == nil {
 			fmt.Fprintln(out, string(encoded))
 		}
+	}
+	// Fail-open: si no hay wrapper o falla la señal, agy sigue con injectSteps.
+	if overlayReq != nil && u.overlay != nil {
+		_ = u.overlay.Notify(ctx, *overlayReq)
 	}
 }
 

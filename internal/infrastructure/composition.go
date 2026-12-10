@@ -35,20 +35,10 @@ func NewApp(in io.Reader, out, errOut io.Writer) *cli.App {
 	fontsAdapter := fontadapter.NewAdapter(env)
 	releaseClient := github.NewReleaseClient(nil)
 
-	overlayFn := func(r io.Reader, w io.Writer, opts ports.PTYRunOptions, width int) (privacy.Action, error) {
+	// Ventana flotante centrada encima de la interfaz de agy (estilo pi-gomemory).
+	overlayFn := func(r io.Reader, w io.Writer, opts ports.PTYRunOptions, width, height int, req *privacy.OverlayRequest) (privacy.Action, error) {
 		p := render.NewPainter(opts.Palette, opts.Style, opts.Color)
-		return tui.RunConfirmBox(
-			r,
-			w,
-			"agy-gomemory",
-			[]string{
-				"Acciones rápidas para Antigravity CLI (estilo OpenCode)",
-				"Elige una acción para inyectarla en la sesión activa",
-			},
-			tui.DefaultChoices(),
-			width,
-			p,
-		)
+		return tui.RunOverlayInline(r, w, tui.ViewFromRequest(req), width, height, p)
 	}
 	ptyRunner := pty.NewRunner(env, overlayFn)
 	wizardAdapter := tui.NewWizardAdapter(env, clock, paths, mcpAdapter)
@@ -63,7 +53,8 @@ func NewApp(in io.Reader, out, errOut io.Writer) *cli.App {
 	updateUC := application.NewUpdateUseCase(env, paths, releaseClient, cmdRunner)
 	runUC := application.NewRunWrappedUseCase(env, paths, cfgRepo, ptyRunner)
 	statuslineUC := application.NewStatuslineUseCase(env, clock, paths, cfgRepo, turnRepo, extrasCache, gitAdapter, hcdAdapter, mcpAdapter)
-	hookUC := application.NewHookUseCase(env, clock, paths, cfgRepo, turnRepo, hcdAdapter, extrasCache)
+	hookUC := application.NewHookUseCase(env, clock, paths, cfgRepo, turnRepo, hcdAdapter, extrasCache).
+		WithOverlayNotifier(pty.NewOverlayNotifier(env))
 
 	return cli.NewApp(cli.UseCases{
 		Statusline: statuslineUC,

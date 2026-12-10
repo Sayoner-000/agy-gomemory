@@ -12,7 +12,8 @@ import (
 )
 
 // OverlayFunc abre el cuadro ConfirmBox en pantalla alterna.
-type OverlayFunc func(in io.Reader, out io.Writer, opts ports.PTYRunOptions, width int) (privacy.Action, error)
+// req es nil cuando lo abre el atajo de teclado.
+type OverlayFunc func(in io.Reader, out io.Writer, opts ports.PTYRunOptions, width, height int, req *privacy.OverlayRequest) (privacy.Action, error)
 
 // Runner devuelve error en plataformas sin soporte PTY nativo.
 type Runner struct{}

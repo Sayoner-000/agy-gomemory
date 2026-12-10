@@ -36,8 +36,8 @@ Comandos
                  --hide-email | --no-hide-email  oculta el correo del encabezado de agy CLI (defecto: activo)
                  --hide-email-mask <txt> reemplazo para el correo (defecto: espacios)
                  --hide-emails <lista>   oculta solo estos correos (separados por comas)
-                 --confirm-box | --no-confirm-box cuadro rápido estilo OpenCode con Ctrl+O en agy-gomemory run
-                 --confirm-hotkey <key>  atajo para abrir ConfirmBox (defecto: ctrl+o)
+                 --confirm-box | --no-confirm-box ventana sobre agy en agy-gomemory run: preguntas de ask_question y atajo
+                 --confirm-hotkey <key>  atajo para abrir la ventana a mano (defecto: ctrl+o)
                  --auto-hcd-clarify | --no-auto-hcd-clarify popup dinámico (ask_question) al invocar /socratica, /plan o HCD clarify
                  --fonts | --no-fonts    instala las 4 Nerd Fonts embebidas (FiraCode, JetBrainsMono, MesloLGS, Symbols)
                  --dry-run               muestra qué cambiaría sin escribir

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/privacy"
@@ -26,6 +27,28 @@ func DefaultChoices() []Choice {
 		{Action: privacy.ActionSocratica, Label: "Socrática", BgRole: "lilaBg", FgRole: "lila"},
 		{Action: privacy.ActionHCD, Label: "HCD", BgRole: "lilaBg", FgRole: "lila"},
 	}
+}
+
+// ChoicesFromOverlay traduce las opciones de una petición dinámica a chips del cuadro,
+// con colores por tipo de acción. Sin opciones devuelve DefaultChoices.
+func ChoicesFromOverlay(in []privacy.OverlayChoice) []Choice {
+	if len(in) == 0 {
+		return DefaultChoices()
+	}
+	out := make([]Choice, 0, len(in))
+	for _, c := range in {
+		ch := Choice{Action: c.Action, Label: c.Label, BgRole: "accent", FgRole: "abismo"}
+		switch c.Action {
+		case privacy.ActionSkip:
+			ch.BgRole, ch.FgRole = "warnBg", "warning"
+		case privacy.ActionCancel:
+			ch.BgRole, ch.FgRole = "errBg", "error"
+		case privacy.ActionInsert, privacy.ActionSocratica, privacy.ActionHCD:
+			ch.BgRole, ch.FgRole = "lilaBg", "lila"
+		}
+		out = append(out, ch)
+	}
+	return out
 }
 
 func renderChoiceChip(c Choice, active bool, p render.Painter) string {
@@ -138,7 +161,11 @@ func readKeyFrom(r io.Reader) (string, error) {
 		return "left", nil
 	case 'l':
 		return "right", nil
-	case '1', '2', '3', '4', '5':
+	case 'j':
+		return "down", nil
+	case 'k':
+		return "up", nil
+	case '1', '2', '3', '4', '5', '6':
 		return string(b[0]), nil
 	case 0x1b:
 		if !hasPendingByte(r, 30) {
@@ -149,7 +176,27 @@ func readKeyFrom(r io.Reader) (string, error) {
 		if n == 0 {
 			return "esc", nil
 		}
-		if seq[0] == '[' || seq[0] == 'O' {
+		if seq[0] == '[' {
+			var body []byte
+			var final byte
+			for len(body) < 32 {
+				if !hasPendingByte(r, 30) {
+					return "esc", nil
+				}
+				var ch [1]byte
+				n2, _ := r.Read(ch[:])
+				if n2 == 0 {
+					return "esc", nil
+				}
+				if ch[0] >= 0x40 && ch[0] <= 0x7e {
+					final = ch[0]
+					break
+				}
+				body = append(body, ch[0])
+			}
+			return decodeCSIKey(body, final), nil
+		}
+		if seq[0] == 'O' {
 			if !hasPendingByte(r, 30) {
 				return "esc", nil
 			}
@@ -172,18 +219,81 @@ func readKeyFrom(r io.Reader) (string, error) {
 	return "", nil
 }
 
-// RunConfirmBox ejecuta el bucle interactivo del cuadro de confirmación sobre in/out.
+func decodeCSIKey(body []byte, final byte) string {
+	switch final {
+	case 'A':
+		return "up"
+	case 'B':
+		return "down"
+	case 'C':
+		return "right"
+	case 'D':
+		return "left"
+	case 'u':
+		params := strings.Split(string(body), ";")
+		if len(params) == 0 {
+			return ""
+		}
+		keyStr := strings.SplitN(params[0], ":", 2)[0]
+		code, err := strconv.Atoi(keyStr)
+		if err != nil {
+			return ""
+		}
+		mod := 1
+		if len(params) >= 2 {
+			modParts := strings.SplitN(params[1], ":", 2)
+			if len(modParts) == 2 && modParts[1] == "3" {
+				// Ignorar eventos key-release del protocolo Kitty.
+				return ""
+			}
+			if m, mErr := strconv.Atoi(modParts[0]); mErr == nil && m >= 1 {
+				mod = m
+			}
+		}
+		ctrl := ((mod - 1) & 4) != 0
+		switch {
+		case code == 13:
+			return "enter"
+		case code == 27:
+			return "esc"
+		case code == 9:
+			return "tab"
+		case ctrl && (code == 'c' || code == 'C'):
+			return "ctrl+c"
+		case !ctrl && (code == 'h' || code == 'H'):
+			return "left"
+		case !ctrl && (code == 'l' || code == 'L'):
+			return "right"
+		case !ctrl && (code == 'j' || code == 'J'):
+			return "down"
+		case !ctrl && (code == 'k' || code == 'K'):
+			return "up"
+		case !ctrl && code >= '1' && code <= '6':
+			return string(rune(code))
+		}
+		return ""
+	}
+	return "esc"
+}
+
+// RunConfirmBox ejecuta el bucle interactivo del cuadro de confirmación sobre in/out,
+// limpiando la pantalla en cada fotograma (pensado para pantalla alterna).
 func RunConfirmBox(in io.Reader, out io.Writer, title string, details []string, choices []Choice, width int, p render.Painter) (privacy.Action, error) {
+	return runConfirmLoop(in, title, details, choices, width, p, func(lines []string) {
+		_, _ = io.WriteString(out, "\x1b[H\x1b[2J")
+		for _, l := range lines {
+			_, _ = io.WriteString(out, l+"\r\n")
+		}
+	})
+}
+
+func runConfirmLoop(in io.Reader, title string, details []string, choices []Choice, width int, p render.Painter, draw func(lines []string)) (privacy.Action, error) {
 	if len(choices) == 0 {
 		choices = DefaultChoices()
 	}
 	idx := 0
 	for {
-		_, _ = io.WriteString(out, "\x1b[H\x1b[2J")
-		lines := RenderConfirmBox(title, details, choices, idx, width, p)
-		for _, l := range lines {
-			_, _ = io.WriteString(out, l+"\r\n")
-		}
+		draw(RenderConfirmBox(title, details, choices, idx, width, p))
 		key, err := readKeyFrom(in)
 		if err != nil {
 			return privacy.ActionCancel, err

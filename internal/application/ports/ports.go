@@ -11,6 +11,7 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/fonts"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/install"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/mcp"
+	"github.com/Sayoner-000/agy-gomemory/internal/domain/privacy"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/render"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/theme"
 )
@@ -125,6 +126,12 @@ type PTYRunOptions struct {
 	Stdin         io.Reader
 	Stdout        io.Writer
 	Stderr        io.Writer
+}
+
+// OverlayNotifierPort pide al wrapper PTY padre que abra el ConfirmBox con req.
+// Es fire-and-forget: no espera la elección. Sin wrapper con overlay activo, no hace nada.
+type OverlayNotifierPort interface {
+	Notify(ctx context.Context, req privacy.OverlayRequest) error
 }
 
 // PTYRunnerPort ejecuta un binario envuelto en un PTY.

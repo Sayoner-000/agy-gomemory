@@ -1,6 +1,6 @@
 # Documentación técnica de `agy-gomemory`
 
-`agy-gomemory` es un binario único en Go 1.27 para Antigravity CLI (`agy`). Reúne la barra de estado, la telemetría local del turno, el diagnóstico de servidores MCP, la ocultación del correo en el encabezado mediante PTY en macOS y Linux, un cuadro de confirmación opcional en PTY, el popup dinámico de aclaración para `/socratica`, `/plan` y HCD, y cuatro Nerd Fonts embebidas.
+`agy-gomemory` es un binario único en Go 1.27 para Antigravity CLI (`agy`). Reúne la barra de estado, la telemetría local del turno, el diagnóstico de servidores MCP, la ocultación del correo en el encabezado mediante PTY en macOS y Linux, una ventana opcional que muestra las preguntas de `ask_question` encima de `agy`, y cuatro Nerd Fonts embebidas.
 
 ## Vista general en terminal
 
@@ -36,11 +36,11 @@ agy-gomemory/
 ├── internal/
 │   ├── domain/                     # Lógica pura sin dependencias de I/O ni sistema operativo
 │   │   ├── config/                 # Esquema de config.json, defaults, normalización y validación
-│   │   ├── flow/                   # Seguimiento del turno, loop breaker y reglas PreInvocation
+│   │   ├── flow/                   # Seguimiento del turno, loop breaker, reglas PreInvocation y lectura de ask_question
 │   │   ├── fonts/                  # Catálogo y tipos de las 4 Nerd Fonts
 │   │   ├── install/                # Reglas de instalación, backup, hooks, shim y rollback
 │   │   ├── mcp/                    # Cruce de servidores MCP configurados y carpetas huérfanas
-│   │   ├── privacy/                # StreamFilter ANSI-safe y detección de atajos de overlay
+│   │   ├── privacy/                # StreamFilter ANSI-safe, atajos de teclado y peticiones de la ventana
 │   │   ├── render/                 # Barra principal, panel de cuota, MCPs, flujo y estado HCD
 │   │   ├── theme/                  # 9 paletas WCAG, 4 estilos visuales y overrides (#RRGGBB)
 │   │   └── update/                 # Semver, validación estricta owner/repo y verificación SHA-256
@@ -50,12 +50,12 @@ agy-gomemory/
 │   ├── adapters/
 │   │   ├── primary/
 │   │   │   ├── cli/                # Parser de argumentos, validación estricta de flags y dispatch
-│   │   │   └── tui/                # Asistente interactivo TTY y ConfirmBox con Poll no bloqueante
+│   │   │   └── tui/                # Asistente interactivo TTY y ventana flotante de preguntas
 │   │   └── secondary/
 │   │       ├── fonts/              # 4 Nerd Fonts embebidas (.ttf.gz) e instalador offline
 │   │       ├── fs/                 # Escritura atómica (CreateTemp), repositorios y caché local
 │   │       ├── github/             # Cliente HTTPS para GitHub Releases y SHA256SUMS.txt
-│   │       ├── pty/                # Wrapper PTY en macOS/Linux (/dev/ptmx) y PauseableWriter
+│   │       ├── pty/                # Wrapper PTY en macOS/Linux (/dev/ptmx), señal SIGUSR1 y repintado
 │   │       └── sys/                # Entorno, reloj, rutas, ejecución de comandos y descubrimiento MCP
 │   └── infrastructure/
 │       └── composition.go          # Composition root único (NewApp)
@@ -84,18 +84,29 @@ agy-gomemory/
 `install` registra el grupo independiente `agy-gomemory-flow` en `~/.gemini/config/hooks.json` para `PreInvocation`, `PreToolUse`, `PostToolUse` y `Stop`.
 
 - En `PreToolUse`, `PostToolUse` y `Stop`, actualiza el archivo temporal del turno (con truncado seguro por runas UTF-8) y detecta bucles de error (`loop_breaker`).
+- En `PreToolUse` de `ask_question`, lee las preguntas (`args.questions` llega como texto JSON con `question` y `options`) y pide al wrapper `run` que las muestre en su ventana. Si `agy` no corre dentro de `run` con `confirm_box` activo, no hace nada.
 - En `PreInvocation`, si `auto_hcd_clarify` está activo:
-  - Detecta invocaciones a `/socratica`, `/socratic-q`, `/plan` o `/grill-me` en `lastUserInput` (en la primera invocación del turno `invocationNum == 0`) y emite `{"injectSteps":[{"ephemeralMessage":"..."}]}` para abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración antes de modificar archivos.
+  - Detecta invocaciones a `/socratica`, `/socratic-q`, `/plan` o `/grill-me` en `lastUserInput` (en la primera invocación del turno, `invocationNum == 0`) y emite `{"injectSteps":[{"ephemeralMessage":"..."}]}` para que el modelo pregunte con `ask_question` (hasta 3 preguntas) antes de modificar archivos.
   - Si no hubo comando de aclaración, consulta `mem hcd show --json` (usando `cwd` o `workspacePaths[0]`) y emite `injectSteps` con `ephemeralMessage` una sola vez por `definition_revision` cuando `stage == "clarify"` o `next_action.skill == "hcd-clarify"`.
-  - Al ejecutarse sobre hooks oficiales de `agy`, funciona en macOS, Linux y Windows.
+  - Como usa los hooks oficiales de `agy`, funciona en macOS, Linux y Windows.
 
-### 3. Wrapper PTY (`run`), shim automático y cuadro de confirmación
+### 3. Wrapper PTY (`run`), shim automático y ventana de preguntas
 
 En macOS (`darwin`) y Linux (`linux`), `agy-gomemory run` ejecuta `agy` dentro de un pseudoterminal (`/dev/ptmx`) propagando modo raw, redimensionado (`SIGWINCH`) y código de salida, con guardia anti-recursión (`AGY_GOMEMORY_WRAPPED=1`) y cierre ordenado de la goroutine de lectura al finalizar el proceso hijo.
 
 `StreamFilter` filtra direcciones de correo en la salida preservando el ancho exacto en columnas (con espacios o con `hide_email_mask`) sin alterar secuencias ANSI CSI/OSC ni romper correos partidos entre lecturas.
 
-Por defecto (`confirm_box: false`), toda la entrada de teclado pasa directo a `agy` sin interceptar atajos. Cuando `confirm_box` se activa desde el asistente o con `agy-gomemory config --confirm-box`, el adaptador PTY reconecta `ProxyInputWithOverlay` y `PauseableWriter` para abrir el cuadro de confirmación (`ConfirmBox`) con el atajo configurado (`ctrl+o` por defecto).
+Por defecto (`confirm_box: false`) toda la entrada de teclado pasa directa a `agy`. Con `confirm_box` activo (asistente, `agy-gomemory config --confirm-box` o `AGY_GOMEMORY_CONFIRM_BOX=1` para una sola sesión), `run` abre una ventana flotante en dos casos: cuando el modelo llama a `ask_question` y cuando pulsas el atajo (`ctrl+o` por defecto, también en terminales con el protocolo de teclado Kitty o `modifyOtherKeys`).
+
+Así llega la petición desde el hook hasta la ventana:
+
+1. Al arrancar, `run` crea un directorio privado (`0700`) para la sesión, escucha `SIGUSR1` y exporta a `agy` las variables `AGY_GOMEMORY_PTY_PID` y `AGY_GOMEMORY_OVERLAY_FILE`. Los hooks las heredan.
+2. El hook escribe la petición en ese archivo (temporal `0600` y `rename`) y envía `SIGUSR1` al PID de `run`. No espera la respuesta.
+3. `run` lee y borra el archivo, rechaza peticiones de más de 16 KB, quita los caracteres de control de los textos y solo acepta como teclas a inyectar `Esc` o texto imprimible con flechas abajo y `Enter`.
+
+La ventana se dibuja centrada encima de la interfaz de `agy`, sin pantalla alterna, con el formato de pi-gomemory: cabecera con título y paso (`1/2`), la pregunta, las opciones numeradas y una línea de ayuda. Mientras está abierta, la salida de `agy` se retiene y el teclado va a la ventana; ambos leen del mismo canal de entrada, así que no hay dos lectores compitiendo por el terminal. Teclas: `↑↓`, `Tab`, `j`/`k`, `1`..`6`, `Enter` y `Esc`.
+
+Al elegir la opción n de una pregunta, `run` teclea en el prompt nativo de `agy` n-1 flechas abajo y `Enter`, espera 400 ms y abre la pregunta siguiente. "Escribir respuesta…" lleva a la opción Write-in de `agy` y `Esc` cierra la ventana sin teclear nada. Al cerrar, `run` borra las filas que ocupó la ventana y cambia el tamaño del PTY una fila y lo restaura; `agy` recibe `SIGWINCH` y repinta su interfaz.
 
 Durante `install`, si el binario `agy` reside en un directorio escribible por el usuario (por defecto `~/.local/bin/agy`), `agy-gomemory` lo renombra atómicamente a `.agy-real` e instala un shim POSIX (`# agy-gomemory-shim`) con fallback directo a `.agy-real` si `agy-gomemory` se borra. Esto activa el enmascaramiento de inmediato sin recargar `~/.zshrc` ni abrir otra terminal; `uninstall` restaura `.agy-real` a `agy`. Solo se usa el bloque de shell RC como respaldo cuando el directorio de `agy` no es escribible.
 
@@ -130,9 +141,9 @@ Los flags se validan de forma estricta en la CLI: un valor desconocido devuelve 
 | `--hide-email` / `--no-hide-email` | Activa o desactiva la ocultación de correo en el wrapper PTY. |
 | `--hide-email-mask <texto>` | Texto de máscara para el correo (vacío = espacios). |
 | `--hide-emails <lista>` | Lista separada por comas para redactar solo correos específicos. |
-| `--confirm-box` / `--no-confirm-box` | Activa o desactiva el cuadro de confirmación sobre el PTY. |
-| `--confirm-hotkey <atajo>` | Atajo para abrir el cuadro de confirmación (por ejemplo `ctrl+o`). |
-| `--auto-hcd-clarify` / `--no-auto-hcd-clarify` | Activa o desactiva el popup dinámico en `PreInvocation` (`/socratica`, `/plan` y HCD `clarify`). |
+| `--confirm-box` / `--no-confirm-box` | Activa o desactiva la ventana de preguntas y el atajo en `run`. |
+| `--confirm-hotkey <atajo>` | Atajo para abrir la ventana a mano (por ejemplo `ctrl+o`). |
+| `--auto-hcd-clarify` / `--no-auto-hcd-clarify` | Activa o desactiva el aviso de `PreInvocation` que pide al modelo usar `ask_question` (`/socratica`, `/plan` y HCD `clarify`). |
 | `--fonts` / `--no-fonts` | Instala u omite las 4 Nerd Fonts embebidas durante `install`. |
 | `--set-color <rol=#RRGGBB>` | Sobrescribe un token de color (repetible); `--reset-custom` limpia overrides. |
 | `--dry-run` | Muestra los cambios planificados sin escribir archivos. |
@@ -157,7 +168,10 @@ Los flags se validan de forma estricta en la CLI: un valor desconocido devuelve 
 | `AGY_GOMEMORY_HIDE_EMAIL` | `0` o `1` para desactivar o activar la redacción de correo. |
 | `AGY_GOMEMORY_HIDE_EMAIL_MASK` | Sobrescribe la máscara de correo. |
 | `AGY_GOMEMORY_HIDE_EMAILS` | Lista separada por comas de correos a redactar. |
-| `AGY_GOMEMORY_AUTO_HCD_CLARIFY` | `0` o `1` para el popup dinámico en `PreInvocation`. |
+| `AGY_GOMEMORY_AUTO_HCD_CLARIFY` | `0` o `1` para el aviso de `PreInvocation`. |
+| `AGY_GOMEMORY_CONFIRM_BOX` | `0` o `1` para desactivar o activar la ventana de preguntas en `run`. |
+| `AGY_GOMEMORY_CONFIRM_HOTKEY` | Sobrescribe el atajo de la ventana (por ejemplo `ctrl+g`). |
+| `AGY_GOMEMORY_PTY_PID` / `AGY_GOMEMORY_OVERLAY_FILE` | Las exporta `run` a `agy` y a sus hooks cuando la ventana está activa. No hace falta definirlas a mano. |
 | `NO_COLOR=1` | Desactiva colores ANSI. |
 
 ## Pruebas y compilación

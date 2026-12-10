@@ -4,6 +4,9 @@ package tui
 
 import "io"
 
-func hasPendingByte(_ io.Reader, _ int) bool {
+func hasPendingByte(r io.Reader, timeoutMs int) bool {
+	if pc, ok := r.(pendingChecker); ok {
+		return pc.HasPending(timeoutMs)
+	}
 	return true
 }

@@ -72,9 +72,25 @@ Español, en minúscula, sustantivos y verbos de la herramienta: `5 pasos`, `en 
 
 Lo que cambia con más frecuencia (el flujo y la actividad del agente) queda a la izquierda junto a la línea principal; la telemetría estable (cuota, MCPs y modo) se agrupa a la derecha o al fondo.
 
-## Cuadro de confirmación estilo OpenCode (`internal/adapters/primary/tui`)
+## Ventana de preguntas (`internal/adapters/primary/tui/window.go`)
 
-- Bordes: caja redondeada `╭─ Confirmar · <título> ──╮` / `╰───╯` con acento en `accent` y bordes en `dim`.
-- Acciones compactas (HCD-001): `Aplicar` (`accent`/`abismo`), `Saltar` (`warnBg`/`warning`), `Cancelar` (`errBg`/`error`), `Socrática` (`lilaBg`/`lila`) y `HCD` (`lilaBg`/`lila`).
-- Adaptabilidad: en terminales ≥ 72 columnas las 5 acciones se muestran en 1 fila; en terminales más estrechos hacen wrap en 2 filas sin exceder el ancho disponible.
-- Atajos: `←/→`, `Tab`, `1..5`, `Enter` para elegir, `Esc`/`Ctrl+C` para cancelar sin inyectar cambios.
+Misma disposición que las ventanas de pi-gomemory, para que la persona no tenga que aprender otra:
+
+```text
+╭─ ◆ Pregunta ────────────────────────────────────────── 2/2 ─╮
+│                                                             │
+│ ¿Cómo debe ser la verificación?                             │
+│                                                             │
+│ ▸ 1. (Recomendada) Solo observar y reportar                 │
+│   2. Ejecutar los tests automáticos existentes del repo     │
+│   3. Escribir respuesta…                                    │
+├─────────────────────────────────────────────────────────────┤
+│ ↑↓ elegir · 1-3 rápido · Enter confirmar · Esc cerrar       │
+╰─────────────────────────────────────────────────────────────╯
+```
+
+- Posición: centrada en ambos ejes, encima de la interfaz de `agy`. No usa pantalla alterna; al cerrar borra sus filas y `agy` repinta.
+- Ancho: 84 % del terminal, entre 32 y 86 columnas. Los textos largos se parten en varias líneas y ninguna línea pasa del ancho de la caja.
+- Color: bordes y separadores en `dim`, `◆` y la opción seleccionada (`▸`, número y texto en negrita) en `accent`, pregunta en `text` negrita, paso (`2/2`) y detalles en `muted`, números sin seleccionar en `dim`.
+- Teclas: `↑↓`, `Tab`, `j`/`k` para moverse, `1`..`6` para elegir directamente, `Enter` para confirmar y `Esc` o `Ctrl+C` para cerrar sin teclear nada en `agy`.
+- El atajo manual (`Ctrl+O`) usa la misma ventana con las acciones rápidas de HCD-001: `Aplicar`, `Saltar`, `Cancelar`, `Socrática` y `HCD`.

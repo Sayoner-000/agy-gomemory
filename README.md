@@ -1,17 +1,18 @@
 # agy-gomemory
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.3.0)
+[![Version](https://img.shields.io/badge/version-2.4.0-blue)](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.0)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![CI](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/ci.yml)
 [![Release](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml/badge.svg)](https://github.com/Sayoner-000/agy-gomemory/actions/workflows/release.yml)
 
-Binario único en Go para Antigravity CLI (`agy`), sin dependencias de Node.js ni de Go en ejecución. Añade barra de estado adaptativa, seguimiento de herramientas por hooks, ocultación del correo en el encabezado mediante PTY en macOS y Linux, cuadro de confirmación opcional, popup dinámico de aclaración para `/socratica`, `/plan` o HCD, y cuatro Nerd Fonts embebidas.
+Binario único en Go para Antigravity CLI (`agy`). No necesita Node.js ni Go para ejecutarse. Añade una barra de estado adaptativa, seguimiento de herramientas por hooks, ocultación del correo en el encabezado mediante PTY en macOS y Linux, una ventana opcional que muestra las preguntas de `ask_question` encima de `agy`, y cuatro Nerd Fonts embebidas.
 
 ## Qué incluye
 
 - Barra de estado adaptativa (`statusline`) con uso de contexto, tokens, acierto de caché, coste estimado, cuota 5h y semanal con indicador de ritmo, rama de Git, servidores MCP conectados y estado de la unidad HCD activa (incluye aviso `⚠ aclarar` cuando hay preguntas abiertas).
-- Hooks del turno (`hook`) en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`) con detección de bucles tras 3 fallos seguidos de la misma herramienta y disparo automático del selector `ask_question` al usar `/socratica`, `/plan` o cuando una unidad HCD está en `clarify`.
-- Wrapper PTY de privacidad (`run`) en macOS y Linux que oculta direcciones de correo en el encabezado de `agy` sin desalinear los bordes ANSI y admite de forma opcional el cuadro de confirmación por atajo (`--confirm-box`).
+- Hooks del turno (`hook`) en `hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`). Detectan bucles cuando la misma herramienta falla 3 veces seguidas y piden al modelo que pregunte con `ask_question` al usar `/socratica` o `/plan`, o cuando una unidad HCD está en `clarify`.
+- Wrapper PTY de privacidad (`run`) en macOS y Linux que oculta las direcciones de correo del encabezado de `agy` sin desalinear los bordes ANSI.
+- Ventana de preguntas sobre `agy` (opcional, con `confirm_box`). Cuando el modelo llama a `ask_question`, `run` muestra cada pregunta en una ventana centrada encima de la interfaz y, al elegir una opción, la marca en el prompt de `agy`. `Ctrl+O` abre la misma ventana con acciones rápidas.
 - Cuatro Nerd Fonts embebidas en el binario (`FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont`), instalables sin conexión durante `install` o con `agy-gomemory fonts`.
 - Instalador interactivo y reversible (`install` / `uninstall`) que detecta `agy`, `mem` y `codegraph`, muestra vista previa en vivo de 9 paletas (contraste ≥ 4.5:1 WCAG) y 4 estilos visuales, y guarda copia de seguridad para deshacer solo lo que modificó.
 
@@ -33,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/Sayoner-000/agy-gomemory/main/insta
 
 ### Descarga directa del binario
 
-Descarga el archivo correspondiente desde [Releases v2.3.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.3.0):
+Descarga el archivo correspondiente desde [Releases v2.4.0](https://github.com/Sayoner-000/agy-gomemory/releases/tag/v2.4.0):
 
 | Plataforma | Archivo |
 |---|---|
@@ -79,8 +80,11 @@ agy-gomemory preview --all-palettes
 # Ajustar máscara de correo o marca inicial
 agy-gomemory config --hide-email-mask "[privado]" --brand mem
 
-# Activar cuadro de confirmación en PTY con atajo personalizado
+# Activar la ventana de preguntas sobre agy y elegir el atajo manual
 agy-gomemory config --confirm-box --confirm-hotkey ctrl+o
+
+# Probarla en una sola sesión sin cambiar config.json
+AGY_GOMEMORY_CONFIRM_BOX=1 agy
 
 # Instalar o comprobar las 4 Nerd Fonts embebidas
 agy-gomemory fonts
@@ -92,7 +96,7 @@ agy-gomemory fonts
 |---|---|
 | `install` | Instala el binario, enlace en `~/.local/bin/agy-gomemory`, shim automático de `agy`, Nerd Fonts embebidas y configuración de `settings.json`, `hooks.json` y `mcp_config.json`. |
 | `update` | Descarga e instala la última release desde GitHub Releases verificando `SHA256SUMS.txt` (`--check`, `--force`, `--version`, `--repo`). |
-| `run` | Ejecuta `agy` en un PTY (macOS y Linux) ocultando correos en el encabezado, con cuadro de confirmación opcional, y reenvía cualquier flag a `agy`. |
+| `run` | Ejecuta `agy` en un PTY (macOS y Linux), oculta los correos del encabezado y, con `confirm_box` activo, muestra la ventana de preguntas. Reenvía a `agy` cualquier otro flag. |
 | `fonts` | Extrae e instala las 4 Nerd Fonts embebidas en el directorio de fuentes del usuario. |
 | `config` | Reabre el asistente o actualiza `config.json` mediante flags con validación estricta (`--show`, `--palette`, `--style`, `--preset`, `--brand`, `--set-color`, `--hide-email`, `--confirm-box`, `--auto-hcd-clarify`). |
 | `preview` | Renderiza la barra con datos de ejemplo (`--palette`, `--style`, `--preset`, `--layout`, `--width`, `--all-palettes`). |

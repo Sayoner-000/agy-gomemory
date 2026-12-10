@@ -12,6 +12,7 @@ import (
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/fonts"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/install"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/mcp"
+	"github.com/Sayoner-000/agy-gomemory/internal/domain/privacy"
 	"github.com/Sayoner-000/agy-gomemory/internal/domain/render"
 )
 
@@ -210,6 +211,19 @@ func (f *Fonts) Uninstall(_ context.Context, _ string, files []string) []string 
 func (f *Fonts) DetectInstalled() []string { return f.Detected }
 
 // PTYRunner simula ports.PTYRunnerPort.
+// OverlayNotifier registra las peticiones de ConfirmBox dinámico.
+type OverlayNotifier struct {
+	Requests []privacy.OverlayRequest
+	Err      error
+}
+
+var _ ports.OverlayNotifierPort = (*OverlayNotifier)(nil)
+
+func (n *OverlayNotifier) Notify(_ context.Context, req privacy.OverlayRequest) error {
+	n.Requests = append(n.Requests, req)
+	return n.Err
+}
+
 type PTYRunner struct {
 	LastOpts ports.PTYRunOptions
 	ExitCode int
