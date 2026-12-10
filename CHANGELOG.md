@@ -4,6 +4,28 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.3.0] - 2026-12-09
+
+Migración a arquitectura hexagonal de 4 capas, pipeline de CI con pruebas de límites arquitectónicos y cobertura mínima del 80 %, corrección de diez bugs internos (B1 a B10) y reconexión del cuadro de confirmación sobre PTY.
+
+### Added
+- Workflow de CI (`.github/workflows/ci.yml`) con `gofmt`, `go vet`, `golangci-lint`, pruebas de arquitectura, suite con `-race`, umbral de cobertura >= 80 % y escaneo `govulncheck`.
+- Pruebas de límites hexagonales con `go/parser` en `tests/architecture/architecture_test.go` y dobles de prueba compartidos en `tests/fakes/fakes.go`.
+- Nuevos targets en `Makefile`: `arch-test`, `cover`, `check` y `vuln`.
+
+### Changed
+- Código reorganizado en 4 capas hexagonales: `internal/domain/*` (lógica pura sin imports de I/O ni sistema operativo), `internal/application/` (ports con `context.Context` y 11 casos de uso), `internal/adapters/{primary,secondary}/*` e `internal/infrastructure/composition.go` como composition root único.
+- `cmd/agy-gomemory/main.go` reducido al arranque mínimo sobre `infrastructure.NewApp`.
+- Propagación de `context.Context` en todas las operaciones de I/O, ejecución de subprocesos y descargas HTTP.
+
+### Fixed
+- Reconexión del cuadro de confirmación (`ConfirmBox`) sobre PTY en `internal/adapters/secondary/pty/pty_unix.go` mediante `ProxyInputWithOverlay` y `PauseableWriter` cuando `confirm_box=true` y en el asistente interactivo (B10).
+- Inyección de `EnvPort` en `pty.Runner` para comportamiento determinista con `AGY_GOMEMORY_WRAPPED=1` (B1) y cierre limpio de la goroutine de lectura PTY al finalizar el proceso (B9).
+- Truncado seguro por runas UTF-8 en `flow.ApplyEvent` para evitar cortar secuencias multibyte (B2).
+- Escritura atómica con `os.CreateTemp` en configuración, caché de extras, instalación y extracción de fuentes (B3, B4).
+- Validación estricta del formato `owner/repo` en `update` para impedir rutas arbitrarias en descargas (B6).
+- Validación estricta de flags en CLI y fallo inmediato ante `config.json` corrupto en lugar de ignorar valores inválidos (B7, B8).
+
 ## [v2.2.0] - 2026-12-09
 
 Auto-actualización con `agy-gomemory update` y enlace en `PATH`, fix del popup dinámico `PreInvocation` (`ephemeralMessage`), shim PTY automático sin `source ~/.zshrc` y sincronización en vivo de la barra HCD con `update_steps`.
