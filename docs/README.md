@@ -58,7 +58,8 @@ agy-gomemory/
 │   │       ├── pty/                # Wrapper PTY en macOS/Linux (/dev/ptmx), señal SIGUSR1 y repintado
 │   │       └── sys/                # Entorno, reloj, rutas, ejecución de comandos y descubrimiento MCP
 │   └── infrastructure/
-│       └── composition.go          # Composition root único (NewApp)
+│       ├── composition.go          # Composition root único (NewApp)
+│       └── argv0*.go               # Re-ejecuta `run` con argv[0]=agy (Linux y macOS)
 ├── tests/
 │   ├── architecture/               # Pruebas de límites hexagonales con go/parser
 │   └── fakes/                      # Dobles de prueba para ports de aplicación
@@ -108,7 +109,11 @@ La ventana se dibuja centrada encima de la interfaz de `agy`, sin pantalla alter
 
 Al elegir la opción n de una pregunta, `run` teclea en el prompt nativo de `agy` n-1 flechas abajo y `Enter`, espera 400 ms y abre la pregunta siguiente. "Escribir respuesta…" lleva a la opción Write-in de `agy` y `Esc` cierra la ventana sin teclear nada. Al cerrar, `run` borra las filas que ocupó la ventana y cambia el tamaño del PTY una fila y lo restaura; `agy` recibe `SIGWINCH` y repinta su interfaz.
 
-Durante `install`, si el binario `agy` reside en un directorio escribible por el usuario (por defecto `~/.local/bin/agy`), `agy-gomemory` lo renombra atómicamente a `.agy-real` e instala un shim POSIX (`# agy-gomemory-shim`) con fallback directo a `.agy-real` si `agy-gomemory` se borra. Esto activa el enmascaramiento de inmediato sin recargar `~/.zshrc` ni abrir otra terminal; `uninstall` restaura `.agy-real` a `agy`. Solo se usa el bloque de shell RC como respaldo cuando el directorio de `agy` no es escribible.
+Durante `install`, si el binario `agy` está en un directorio en el que el usuario puede escribir (por defecto `~/.local/bin/agy`), `agy-gomemory` lo renombra a `.agy-real` con un `rename` atómico e instala en su lugar un shim POSIX (`# agy-gomemory-shim`). Si `agy-gomemory` desaparece, el shim ejecuta `.agy-real` directamente. El correo se oculta desde la siguiente ejecución de `agy`, sin recargar `~/.zshrc` ni abrir otra terminal, y `uninstall` devuelve `.agy-real` a su nombre `agy`. El bloque en el perfil de shell solo se usa cuando el directorio de `agy` no admite escritura.
+
+#### Nombre del proceso y multiplexores (herdr)
+
+Multiplexores como herdr identifican al agente por el `argv[0]` del proceso en primer plano del panel. Por eso `run` se re-ejecuta con `execve` y `argv[0]=agy` en cuanto arranca (en Linux y macOS; la variable `AGY_GOMEMORY_ARGV0` evita un bucle y se borra después), y lanza el binario real también con `argv[0]=agy`. En la rama del shim sin `agy-gomemory`, `exec -a agy` se usa solo si el shell lo admite (bash y zsh sí, dash no).
 
 ### 4. Nerd Fonts embebidas (`fonts`)
 
@@ -171,6 +176,7 @@ Los flags se validan de forma estricta en la CLI: un valor desconocido devuelve 
 | `AGY_GOMEMORY_AUTO_HCD_CLARIFY` | `0` o `1` para el aviso de `PreInvocation`. |
 | `AGY_GOMEMORY_CONFIRM_BOX` | `0` o `1` para desactivar o activar la ventana de preguntas en `run`. |
 | `AGY_GOMEMORY_CONFIRM_HOTKEY` | Sobrescribe el atajo de la ventana (por ejemplo `ctrl+g`). |
+| `AGY_GOMEMORY_ARGV0` | Uso interno de `run` durante la re-ejecución con `argv[0]=agy`. Se borra antes de lanzar `agy`. |
 | `AGY_GOMEMORY_PTY_PID` / `AGY_GOMEMORY_OVERLAY_FILE` | Las exporta `run` a `agy` y a sus hooks cuando la ventana está activa. No hace falta definirlas a mano. |
 | `NO_COLOR=1` | Desactiva colores ANSI. |
 

@@ -150,6 +150,7 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 	// Si ya estamos dentro de un proceso envuelto por agy-gomemory, evitar doble PTY.
 	if r.env != nil && r.env.Getenv("AGY_GOMEMORY_WRAPPED") == "1" {
 		cmd := exec.CommandContext(ctx, binPath, opts.Args...)
+		cmd.Args[0] = install.AgentArgv0
 		cmd.Stdin = stdin
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
@@ -195,6 +196,7 @@ func (r *Runner) Run(ctx context.Context, opts ports.PTYRunOptions) (int, error)
 	}
 
 	cmd := exec.CommandContext(ctx, binPath, opts.Args...)
+	cmd.Args[0] = install.AgentArgv0 // herdr y similares reconocen a agy por argv[0]
 	cmd.Env = childEnv(os.Environ(), os.Getpid(), overlayFile)
 	cmd.Stdin = pts
 	cmd.Stdout = pts

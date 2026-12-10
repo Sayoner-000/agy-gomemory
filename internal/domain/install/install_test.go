@@ -35,4 +35,8 @@ func TestInstallDomainHelpers(t *testing.T) {
 	if !strings.Contains(script, ShimMarker) || !strings.Contains(script, ".agy-real") {
 		t.Fatalf("ShimScript=%q", script)
 	}
+	// Respaldo sin wrapper: agy real con argv[0]=agy para que herdr lo reconozca.
+	if !strings.Contains(script, `exec -a agy "/bin/.agy-real"`) {
+		t.Fatalf("ShimScript sin exec -a agy: %q", script)
+	}
 }

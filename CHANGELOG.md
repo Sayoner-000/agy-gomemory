@@ -4,6 +4,14 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [v2.4.2] - 2026-12-10
+
+herdr muestra `agy` en su panel de agentes aunque se lance a través de `agy-gomemory`.
+
+### Fixed
+- herdr no listaba `agy` como agente. herdr lo reconoce por el `argv[0]` del proceso en primer plano del panel, y ese proceso era `agy-gomemory`; el `agy` real corría como `.agy-real` en el PTY interno. Ahora `run` se re-ejecuta con `argv[0]=agy` en Linux y macOS y lanza el binario real también con `argv[0]=agy`.
+- El shim de `~/.local/bin/agy`, cuando `agy-gomemory` no está instalado, ejecuta `.agy-real` con `exec -a agy` si el shell lo admite. Para tener este cambio en un shim ya instalado hay que volver a ejecutar `agy-gomemory install`; `run` ya lo resuelve sin él.
+
 ## [v2.4.1] - 2026-12-09
 
 Versión de mantenimiento del proceso de publicación. El código del binario es el de v2.4.0; solo cambia el número de versión.
@@ -63,7 +71,7 @@ Auto-actualización con `agy-gomemory update` y enlace en `PATH`, fix del popup 
 ### Added
 - Subcomando `agy-gomemory update` (`--check`, `--force`, `--version`, `--repo`) en `internal/update` con descarga HTTPS desde GitHub Releases, verificación estricta de `SHA256SUMS.txt`, reemplazo atómico del binario y re-aplicación automática de configuración preservando `config.json`.
 - Enlace simbólico global automático en `~/.local/bin/agy-gomemory` (`AGY_GOMEMORY_BIN_DIR`) gestionado por `install` y retirado por `uninstall`.
-- Shim POSIX transparente `# agy-gomemory-shim` en `~/.local/bin/agy` (moviendo el binario real a `.agy-real` en el mismo directorio, con fallback seguro y rollback exacto en `uninstall`) para que el enmascaramiento de correo funcione al instante sin `source ~/.zshrc`.
+- Shim POSIX `# agy-gomemory-shim` en `~/.local/bin/agy`. El binario real pasa a `.agy-real` en el mismo directorio, el shim lo ejecuta directamente si falta `agy-gomemory` y `uninstall` deja todo como estaba. El correo se oculta sin `source ~/.zshrc`.
 
 ### Fixed
 - Hook `PreInvocation` (`internal/flow/hcd_clarify.go`): cambiado `InjectStep` de `systemMessage` a `ephemeralMessage` (contrato real que procesa `agy`), filtrado el popup dinámico de `/plan` y `/socratica` a `invocationNum == 0`, y añadido `workspacePaths` como respaldo de `cwd` en `flow.Event`.
@@ -75,12 +83,12 @@ Auto-actualización con `agy-gomemory update` y enlace en `PATH`, fix del popup 
 Soporte nativo de PTY en macOS para ocultar el correo en el encabezado, popup dinámico de aclaración al invocar `/socratica` y `/plan` sin interceptar `Ctrl+O`, cuatro Nerd Fonts embebidas en el binario instalador y marca simplificada `mem`.
 
 ### Added
-- Soporte PTY nativo en macOS (`darwin`) en `internal/privacy/pty_darwin.go` y `internal/privacy/pty_unix.go` usando `TIOCPTYGRANT`, `TIOCPTYUNLK` y `TIOCPTYGNAME` sin CGO, habilitando la ocultación automática de correo en macOS y Linux.
+- Soporte PTY nativo en macOS (`darwin`) en `internal/privacy/pty_darwin.go` y `internal/privacy/pty_unix.go` usando `TIOCPTYGRANT`, `TIOCPTYUNLK` y `TIOCPTYGNAME` sin CGO. La ocultación de correo funciona en macOS y Linux.
 - Popup dinámico en `PreInvocation` (`internal/flow/hcd_clarify.go`): al detectar `/socratica`, `/socratic-q`, `/plan` o `/grill-me` (además de HCD en etapa `clarify`), emite `injectSteps` para abrir el selector nativo `ask_question` con hasta 3 preguntas de aclaración. Funciona en macOS, Linux y Windows.
-- Cuatro Nerd Fonts embebidas en `internal/fonts` (`FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont`) comprimidas con `gzip`, con instalación offline e idempotente en `install` (`--fonts` / `--no-fonts`) y en el subcomando `agy-gomemory fonts`, rollback limpio en `uninstall` y verificación en `doctor`.
+- Cuatro Nerd Fonts embebidas en `internal/fonts` (`FiraCodeNerdFont`, `JetBrainsMonoNerdFont`, `MesloLGSNerdFont` y `SymbolsNerdFont`) comprimidas con `gzip`, con instalación offline e idempotente en `install` (`--fonts` / `--no-fonts`) y en el subcomando `agy-gomemory fonts`. `uninstall` borra solo las fuentes que instaló y `doctor` comprueba su estado.
 
 ### Changed
-- `agy-gomemory run` dejó de interceptar `Ctrl+O` y reenvía toda la entrada de teclado de forma transparente a `agy`; `confirm_box` pasa a `false` por defecto en `config.json`.
+- `agy-gomemory run` dejó de interceptar `Ctrl+O` y reenvía toda la entrada de teclado a `agy` sin cambios; `confirm_box` pasa a `false` por defecto en `config.json`.
 - `install` actualiza el perfil de shell principal (`~/.zshrc` o `~/.bashrc`) y también el secundario si existe en `HOME`; `uninstall` limpia todos los perfiles gestionados.
 - El chip de marca de la barra pasa de `⟦mem⟧` a `mem` por defecto, con migración automática en `config.Normalize()`.
 
@@ -90,7 +98,7 @@ Soporte nativo de PTY en macOS para ocultar el correo en el encabezado, popup di
 
 ## [v2.0.0] - 2026-12-09
 
-Reescritura completa a un binario único en Go 1.27 sin dependencias de Node.js, con instalador interactivo, privacidad de terminal mediante PTY y cuadro de confirmación integrado con HCD y Socrática.
+Reescritura en un binario único en Go 1.27 que no depende de Node.js, con instalador interactivo, privacidad de terminal mediante PTY y cuadro de confirmación integrado con HCD y Socrática.
 
 ### Added
 - Binario único en Go 1.27 (`cmd/agy-gomemory`, `internal/*`) con compilación multiplataforma (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) y verificación `SHA256SUMS.txt` en `install.sh` y GitHub Actions.

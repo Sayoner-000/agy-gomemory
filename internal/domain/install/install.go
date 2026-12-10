@@ -15,6 +15,10 @@ const (
 	ShellBlockEnd   = "# <<< agy-gomemory hide-email <<<"
 	ShimMarker      = "# agy-gomemory-shim"
 	ShimRealName    = ".agy-real"
+	// AgentArgv0 es el nombre de proceso (argv[0]) con el que deben verse el
+	// wrapper y el agy real: multiplexores como herdr reconocen al agente por
+	// ese nombre, y ".agy-real" o "agy-gomemory" no los reconoce.
+	AgentArgv0 = "agy"
 )
 
 // Options controla la instalación de agy-gomemory.
@@ -172,11 +176,16 @@ func StripShellBlock(content string) (string, bool) {
 }
 
 // ShimScript genera el script POSIX transparente para ~/.local/bin/agy.
+// El wrapper fija su propio argv[0] (ver AgentArgv0); en el respaldo sin
+// wrapper se usa `exec -a` solo si el shell lo soporta (bash/zsh, no dash).
 func ShimScript(binPath, realPath string) string {
 	return "#!/bin/sh\n" +
 		ShimMarker + "\n" +
 		"if [ -x " + QuoteArg(binPath) + " ]; then\n" +
 		"  exec " + QuoteArg(binPath) + " run --bin " + QuoteArg(realPath) + " \"$@\"\n" +
+		"fi\n" +
+		"if (exec -a " + AgentArgv0 + " true) 2>/dev/null; then\n" +
+		"  exec -a " + AgentArgv0 + " " + QuoteArg(realPath) + " \"$@\"\n" +
 		"fi\n" +
 		"exec " + QuoteArg(realPath) + " \"$@\"\n"
 }
