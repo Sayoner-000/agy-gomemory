@@ -8,6 +8,7 @@ import (
 )
 
 func main() {
+	infrastructure.EnsureAgentArgv0()
 	app := infrastructure.NewApp(os.Stdin, os.Stdout, os.Stderr)
 	os.Exit(app.Run(context.Background(), os.Args[1:]))
 }
