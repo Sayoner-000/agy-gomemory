@@ -151,3 +151,34 @@ func TestWizardRunCompleteAndCancel(t *testing.T) {
 		t.Fatalf("esperaba ErrWizardCancelled, got %v", err)
 	}
 }
+
+func TestConfirmBoxKittyCSIuKeys(t *testing.T) {
+	pal, _ := theme.Resolve("gomemory", nil)
+	p := render.NewPainter(pal, theme.StyleSurface, false)
+	choices := tui.DefaultChoices()
+	var out bytes.Buffer
+
+	// Flecha derecha CSI + Enter CSI u -> ActionSkip (índice 1).
+	got, err := tui.RunConfirmBox(bytes.NewBufferString("\x1b[1;1C\x1b[13u"), &out, "Confirmar", nil, choices, 80, p)
+	if err != nil || got != privacy.ActionSkip {
+		t.Fatalf("CSI u right+enter=%q err=%v", got, err)
+	}
+
+	// Ignora key-release (:3), avanza con Tab CSI u y confirma con Enter CSI u.
+	got2, err := tui.RunConfirmBox(bytes.NewBufferString("\x1b[13;1:3u\x1b[9u\x1b[13u"), &out, "Confirmar", nil, choices, 80, p)
+	if err != nil || got2 != privacy.ActionSkip {
+		t.Fatalf("CSI u release+tab+enter=%q err=%v", got2, err)
+	}
+
+	// Esc CSI u -> ActionDismiss.
+	gotEsc, err := tui.RunConfirmBox(bytes.NewBufferString("\x1b[27u"), &out, "Confirmar", nil, choices, 80, p)
+	if err != nil || gotEsc != privacy.ActionDismiss {
+		t.Fatalf("CSI u esc=%q err=%v", gotEsc, err)
+	}
+
+	// Ctrl+C CSI u -> ActionDismiss.
+	gotCtrlC, err := tui.RunConfirmBox(bytes.NewBufferString("\x1b[99;5u"), &out, "Confirmar", nil, choices, 80, p)
+	if err != nil || gotCtrlC != privacy.ActionDismiss {
+		t.Fatalf("CSI u ctrl+c=%q err=%v", gotCtrlC, err)
+	}
+}

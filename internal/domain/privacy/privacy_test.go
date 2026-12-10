@@ -138,3 +138,67 @@ func TestConfirmOverlayHotkeyPayloadsAndAltScreen(t *testing.T) {
 		t.Fatalf("dismiss=%q", ptyIn.String())
 	}
 }
+
+func TestConfirmOverlayKittyCSIuAndModifyOtherKeys(t *testing.T) {
+	cases := []struct {
+		name      string
+		input     string
+		wantPTY   string
+		wantOpens int
+	}{
+		{
+			name:      "kitty_csi_u_ctrl_o",
+			input:     "hi\x1b[111;5u!",
+			wantPTY:   "hi/hcd\r!",
+			wantOpens: 1,
+		},
+		{
+			name:      "kitty_csi_u_press_and_release_discarded",
+			input:     "a\x1b[111;5:1u\x1b[111;5:3ub",
+			wantPTY:   "a/hcd\rb",
+			wantOpens: 1,
+		},
+		{
+			name:      "kitty_csi_u_alternate_key",
+			input:     "\x1b[111:79;5u",
+			wantPTY:   "/hcd\r",
+			wantOpens: 1,
+		},
+		{
+			name:      "xterm_modify_other_keys",
+			input:     "x\x1b[27;5;111~y",
+			wantPTY:   "x/hcd\ry",
+			wantOpens: 1,
+		},
+		{
+			name:      "passthrough_other_csi_and_ctrl_alt_o",
+			input:     "\x1b[C\x1b[111;7u\x1b",
+			wantPTY:   "\x1b[C\x1b[111;7u\x1b",
+			wantOpens: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var ptyIn, rawOut bytes.Buffer
+			pw := NewPauseableWriter(&rawOut)
+			opens := 0
+			ProxyInputWithOverlay(bytes.NewBufferString(tc.input), &ptyIn, pw, 0x0f, true, func(_ io.Reader, _ io.Writer) (Action, error) {
+				opens++
+				return ActionHCD, nil
+			})
+			if opens != tc.wantOpens {
+				t.Fatalf("opens=%d want %d", opens, tc.wantOpens)
+			}
+			if ptyIn.String() != tc.wantPTY {
+				t.Fatalf("ptyIn=%q want %q", ptyIn.String(), tc.wantPTY)
+			}
+			if tc.wantOpens > 0 {
+				outStr := rawOut.String()
+				if !strings.Contains(outStr, "\x1b[?1049h\x1b[>0u") || !strings.Contains(outStr, "\x1b[<u\x1b[?1049l") {
+					t.Fatalf("secuencia alt-screen/kitty push-pop ausente: %q", outStr)
+				}
+			}
+		})
+	}
+}
